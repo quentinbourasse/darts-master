@@ -3,7 +3,8 @@ import {
   cricketScoring, dartLabel, evaluateGame, gameEnded, MODES, MODE_ORDER, STARTING_SCORE, teamIndex, winningTeams,
 } from "./game.js";
 import {
-  decodeBackup, decodeProfile, emptyProfile, encodeBackup, mergeHistory, saveGame, STORAGE_KEY,
+  BackupLimitError, decodeBackup, decodeProfile, emptyProfile, encodeBackup, MAX_BACKUP_BYTES, MAX_BACKUP_GAMES,
+  mergeHistory, saveGame, STORAGE_KEY,
 } from "./storage.js";
 import { dartFromClick, drawBoard } from "./board.js";
 import { createCameraInput } from "./camera.js";
@@ -90,6 +91,11 @@ function syncBeforeEdit() {
     return true;
   }
   if (latest === rawProfile) return true;
+  if (unsaved) {
+    storageStatus = "Un autre onglet a modifié la sauvegarde. Exportez votre historique depuis cet onglet avant de le recharger.";
+    renderStorage();
+    return false;
+  }
   applyExternalProfile(latest);
   storageStatus = staleEdit;
   renderStorage();
@@ -114,20 +120,22 @@ function editProfile(edit) {
   });
 }
 
-function persist(next, nextState) {
-  profile = next;
-  state = nextState;
+function persist(next, nextState, { allowTemporary = true } = {}) {
   try {
-    const serialized = JSON.stringify(profile);
+    const serialized = JSON.stringify(next);
     localStorage.setItem(STORAGE_KEY, serialized);
     rawProfile = serialized;
     unsaved = false;
     storageStatus = "";
   } catch {
+    if (!allowTemporary) return false;
     unsaved = true;
-    storageStatus = "Sauvegarde indisponible. La partie reste jouable, mais fermer cette page peut faire perdre vos changements.";
+    storageStatus = "Sauvegarde indisponible. Exportez votre historique avant de fermer cette page pour conserver les parties terminées.";
   }
+  profile = next;
+  state = nextState;
   renderStorage();
+  return !unsaved;
 }
 
 function renderRoute(moveFocus = false) {
@@ -883,7 +891,8 @@ function renderHistoryList(container, results, filtered) {
     const format = config.teamSize ? " · " + config.teamSize + "v" + config.teamSize : config.bot ? " · Bot" : "";
     const outcome = names.length ? (names.length > 1 ? "Égalité · " : "") + names.join(", ") : "Défi terminé à zéro";
     const score = result.match ? " · " + setScoreText(result.match) : "";
-    row.append(element("strong", "", MODES[config.mode].title + format), element("span", "", outcome + score), time);
+    const source = result.source === "imported" ? " · Importée" : "";
+    row.append(element("strong", "", MODES[config.mode].title + format), element("span", "", outcome + score + source), time);
     return row;
   });
   container.replaceChildren(...rows);
@@ -902,6 +911,8 @@ function renderHistory() {
 
 function renderRanking() {
   const ranking = buildLeaderboard(profile.history);
+  $("ranking-import-note").hidden = !profile.history.some(({ source, config }) =>
+    source === "imported" && config.names.length > 1 && !config.bot);
   $("ranking-empty").hidden = ranking.length > 0;
   $("ranking-results").hidden = ranking.length === 0;
   const podium = ranking.slice(0, 3).map((player, index) => {
@@ -1114,12 +1125,15 @@ async function importHistory(event) {
   if (!file) return;
   let imported;
   try {
+    if (file.size > MAX_BACKUP_BYTES) throw new BackupLimitError();
     imported = decodeBackup(await file.text());
-  } catch {
-    historyFeedback("Ce fichier n’est pas une sauvegarde Darts Master valide.");
+  } catch (error) {
+    historyFeedback(error instanceof BackupLimitError
+      ? `Ce fichier dépasse la limite de ${MAX_BACKUP_BYTES / 1024 / 1024} Mo ou de ${numberFormat.format(MAX_BACKUP_GAMES)} parties.`
+      : "Ce fichier n’est pas une sauvegarde Darts Master valide.");
     return;
   }
-  editProfile(() => {
+  await editProfile(() => {
     const unfinished = profile.game && !gameEnded(state) ? profile.game.id : undefined;
     const history = mergeHistory(profile.history, imported, unfinished);
     const count = history.length - profile.history.length;
@@ -1127,10 +1141,12 @@ async function importHistory(event) {
       historyFeedback("Aucune nouvelle partie à importer.");
       return;
     }
-    persist({ ...profile, history }, state);
+    if (!persist({ ...profile, history }, state, { allowTemporary: false })) {
+      historyFeedback("Import annulé. Le stockage est plein ou bloqué. Votre historique actuel est conservé.");
+      return;
+    }
     renderRoute();
-    historyFeedback(unsaved ? "Sauvegarde chargée en mémoire. Exportez-la avant de fermer cette page."
-      : count + (count === 1 ? " partie importée." : " parties importées."));
+    historyFeedback(count + (count === 1 ? " partie importée." : " parties importées."));
   });
 }
 

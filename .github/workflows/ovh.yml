@@ -1,0 +1,102 @@
+name: Darts Master · OVH
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Opération SFTP
+        type: choice
+        options: [probe, publish]
+        default: probe
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+      - name: Tester le projet
+        run: |
+          node --test tests/web*.test.mjs
+          python -m pip install --require-hashes -r requirements-bootstrap.txt
+          python -m pip install --only-binary=:all: -r requirements.txt
+          python -B -m pytest -q -p no:cacheprovider
+          (cd src/web/static/camera-model && sha256sum -c SHA256SUMS)
+      - name: Préparer le paquet
+        if: github.ref == 'refs/heads/main'
+        run: |
+          mkdir -p "$RUNNER_TEMP/ovh"
+          for file in index.html .htaccess camera-model/litert_wasm_internal.wasm announcer-en/index.json announcer-en/scores.mp3; do
+            test -s "src/web/static/$file"
+          done
+          printf '{"commit":"%s"}\n' "$GITHUB_SHA" > "$RUNNER_TEMP/ovh/version.json"
+          tar -czf "$RUNNER_TEMP/ovh/darts-master.tar.gz" -C src/web/static . -C "$RUNNER_TEMP/ovh" version.json
+          cd "$RUNNER_TEMP/ovh"
+          rm version.json
+          sha256sum darts-master.tar.gz > SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: github.ref == 'refs/heads/main'
+        with:
+          name: darts-master-${{ github.sha }}
+          path: ${{ runner.temp }}/ovh
+          if-no-files-found: error
+
+  deploy:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: production
+    concurrency:
+      group: ovh-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: darts-master-${{ github.sha }}
+          path: ${{ runner.temp }}/ovh
+      - name: Vérifier et extraire l’archive
+        run: |
+          cd "$RUNNER_TEMP/ovh"
+          sha256sum -c SHA256SUMS
+          python -c 'import tarfile; tarfile.open("darts-master.tar.gz").extractall("site", filter="data")'
+          python -m pip install --only-binary=:all: paramiko==4.0.0
+      - name: Vérifier le commit de production
+        if: inputs.operation == 'publish'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+      - name: Exécuter l’opération SFTP
+        env:
+          OVH_SFTP_HOST: ${{ vars.OVH_SFTP_HOST }}
+          OVH_SFTP_PORT: ${{ vars.OVH_SFTP_PORT }}
+          OVH_SFTP_USER: ${{ secrets.OVH_SFTP_USER }}
+          OVH_SFTP_PASSWORD: ${{ secrets.OVH_SFTP_PASSWORD }}
+          OVH_SFTP_KNOWN_HOSTS: ${{ vars.OVH_SFTP_KNOWN_HOSTS }}
+          OVH_REMOTE_DIR: ${{ vars.OVH_REMOTE_DIR }}
+          OVH_OPERATION: ${{ inputs.operation }}
+        run: python scripts/deploy_ovh.py "$RUNNER_TEMP/ovh/site" "$OVH_OPERATION"
+      - name: Contrôler le site publié
+        if: inputs.operation == 'publish'
+        env:
+          OVH_SITE_URL: ${{ vars.OVH_SITE_URL }}
+        run: python scripts/deploy_ovh.py verify "$OVH_SITE_URL" "$GITHUB_SHA"

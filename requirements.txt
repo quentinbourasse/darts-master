@@ -1,0 +1,10 @@
+# Prototype OpenCV et tests Python. Versions vérifiées sous Python 3.12.
+opencv-python==4.13.0.92
+numpy==2.4.4
+python-dotenv==1.2.2
+pytest==9.0.3
+colorama==0.4.6; sys_platform == "win32"
+iniconfig==2.3.0
+packaging==26.2
+pluggy==1.6.0
+Pygments==2.20.0

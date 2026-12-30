@@ -2,6 +2,8 @@ import { evaluateGame, gameEnded, validConfig, validGame, winningTeams } from ".
 import { collectImpacts, validImpacts } from "./impacts.js";
 
 export const STORAGE_KEY = "darts-master:v1";
+export const MAX_BACKUP_BYTES = 8 * 1024 * 1024;
+export const MAX_BACKUP_GAMES = 10_000;
 const BACKUP_FORMAT = "darts-master-history";
 const BACKUP_VERSION = 1;
 
@@ -23,6 +25,7 @@ function validResultMatch({ config, match, winners }) {
   if (!config.match) return match === undefined;
   if (!match || !Array.isArray(match.sets) || match.sets.length !== 2 || !Array.isArray(match.setScores)) return false;
   const { setsToWin, legsToWin } = config.match;
+  if (match.setScores.length > 2 * setsToWin - 1) return false;
   const winningSide = config.teamSize ? winningTeams(winners)[0] : winners[0];
   const tally = [0, 0];
   for (const score of match.setScores) {
@@ -96,7 +99,8 @@ export function saveGame(profile, game, state, endedAt) {
       ...(state.family === "cricket" && !state.teams && { closedTargets: marks.filter((mark) => mark === 3).length }),
     }));
     const impacts = collectImpacts(players.length, state.journal);
-    const result = { id, config, players, impacts, winners: state.winners, endedAt: previous?.endedAt ?? endedAt };
+    const result = { id, config, players, impacts, winners: state.winners, endedAt: previous?.endedAt ?? endedAt,
+      source: previous?.source ?? "local" };
     if (state.match) {
       result.match = { sets: state.match.sets, setScores: state.match.setScores };
     }
@@ -118,8 +122,14 @@ export function encodeBackup(history) {
   return JSON.stringify({ format: BACKUP_FORMAT, version: BACKUP_VERSION, history });
 }
 
+export class BackupLimitError extends Error {}
+
 export function decodeBackup(raw) {
+  if (raw.length > MAX_BACKUP_BYTES) throw new BackupLimitError("Backup is too large");
   const backup = JSON.parse(raw);
+  if (Array.isArray(backup?.history) && backup.history.length > MAX_BACKUP_GAMES) {
+    throw new BackupLimitError("Too many games in backup");
+  }
   if (backup?.format !== BACKUP_FORMAT || backup.version !== BACKUP_VERSION
     || !Array.isArray(backup.history) || !backup.history.every(validResult)) {
     throw new Error("Invalid backup");
@@ -130,7 +140,7 @@ export function decodeBackup(raw) {
 export function mergeHistory(current, imported, unfinishedGameId) {
   const byId = new Map(current.map((result) => [result.id, result]));
   for (const result of imported) {
-    if (result.id !== unfinishedGameId && !byId.has(result.id)) byId.set(result.id, result);
+    if (result.id !== unfinishedGameId && !byId.has(result.id)) byId.set(result.id, { ...result, source: "imported" });
   }
   return [...byId.values()].sort((a, b) => b.endedAt - a.endedAt);
 }

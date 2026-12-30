@@ -1,0 +1,6 @@
+# Keep exact bytes for the vendored camera files listed in SHA256SUMS.
+/src/web/static/camera-model/*.tflite -text
+/src/web/static/camera-model/*.wasm -text
+/src/web/static/camera-model/litert.js -text
+/src/web/static/camera-model/litert_wasm*_internal.js -text
+/src/web/static/camera-model/wasm-utils.js -text
