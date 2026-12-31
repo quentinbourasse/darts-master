@@ -110,7 +110,15 @@ def transfer(site, operation):
             marker = posixpath.join(root, ".darts-master-deploy")
             mode = remote_mode(sftp, marker)
             if mode is None or not stat.S_ISREG(mode):
-                raise RuntimeError("The selected SFTP root lacks .darts-master-deploy.")
+                print(f"Deployment marker lstat mode: {mode!r}", flush=True)
+                try:
+                    for entry in sftp.listdir_attr(root):
+                        name = entry.filename
+                        if name in {"index.html", ".htaccess"} or "deploy" in name.casefold():
+                            print(f"SFTP directory entry: {name!r}, mode={entry.st_mode!r}", flush=True)
+                except OSError as error:
+                    print(f"SFTP directory listing failed (errno={error.errno!r}).", flush=True)
+                raise RuntimeError("The selected SFTP root lacks a regular .darts-master-deploy file.")
             with sftp.open(marker, "rb") as file:
                 if file.read(64).strip() != b"darts-master":
                     raise RuntimeError("Invalid deployment marker.")
