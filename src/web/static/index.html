@@ -16,7 +16,7 @@
   <header class="site-header">
     <div class="shell header-inner">
       <a class="brand" href="#accueil" aria-label="Darts Master, accueil">
-        <span class="brand-mark" aria-hidden="true">◎</span>
+        <span class="brand-mark" aria-hidden="true"></span>
         <span>DARTS<span class="brand-accent">MASTER</span></span>
       </a>
       <nav class="navigation" aria-label="Navigation principale">
@@ -174,6 +174,15 @@
             <label for="voice-language" class="sr-only">Langue des annonces</label>
             <select id="voice-language"><option value="fr">Français</option><option value="en" lang="en">English</option></select>
             <button class="button secondary" id="voice-test" type="button">Tester le 180</button>
+            <details>
+              <summary>Personnaliser le 180</summary>
+              <label>Enregistrement du 180 dans la langue sélectionnée (5 Mo maximum)
+                <input type="file" id="maximum-file" accept="audio/*">
+              </label>
+              <p>Le fichier reste sur cet appareil.</p>
+              <button type="button" class="button secondary" id="maximum-reset">Rétablir la voix d’origine</button>
+              <a href="./callers/credits.txt">Crédits audio</a>
+            </details>
             <p class="field-help" id="voice-status" role="status" hidden></p>
           </div>
         </section>
@@ -375,5 +384,6 @@
     </div>
   </dialog>
   <noscript><p class="notice shell">Activez JavaScript pour utiliser le tableau de score.</p></noscript>
+  <div id="maximum" hidden aria-hidden="true"><strong>180</strong><span></span></div>
 </body>
 </html>

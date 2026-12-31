@@ -1,0 +1,38 @@
+Voix humaines • Darts Master
+FR — Base Audio Libre de Mots Français, Nicolas Vion © 2006-2007, Shtooka.
+https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/readme.txt
+https://creativecommons.org/licenses/by/2.0/fr/
+EN — Asterisk Core Sounds en_GB, Jay Benham © 2008-2013, SoundAnswers.
+https://downloads.asterisk.org/pub/telephony/sounds/asterisk-core-sounds-en_GB-sln16-current.tar.gz
+https://creativecommons.org/licenses/by/3.0/ • LICENSE-en.txt
+Adaptations : découpage, montage des nombres, hauteur, dynamique, écho et allongement du 180.
+Aucun lien de parrainage. Pas de public ajouté.
+Fichiers français utilisés par ordre numérique, puis « et »
+fra-07154fc9.flac
+fra-b99bd313.flac
+fra-d78ac23e.flac
+fra-35fea570.flac
+fra-b03dce31.flac
+fra-93ad70dd.flac
+fra-431726fb.flac
+fra-6e851576.flac
+fra-6ebbcf80.flac
+fra-42381f39.flac
+fra-5a7e930e.flac
+fra-e840dac8.flac
+fra-73e76fd5.flac
+fra-0195aeee.flac
+fra-a84a74db.flac
+fra-ace14a70.flac
+fra-dba69e37.flac
+fra-a0bb3f3a.flac
+fra-a085e5cc.flac
+fra-8c063575.flac
+fra-c903f494.flac
+fra-9a5995e5.flac
+fra-4c6a81d2.flac
+fra-d1decb55.flac
+fra-6b02dfe3.flac
+fra-96452257.flac
+fra-eadd7d36.flac
+fra-0e3b3838.flac

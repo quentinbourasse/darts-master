@@ -62,11 +62,11 @@ Le fichier `.htaccess` cible les hébergements compatibles Apache. Sur GitHub Pa
 
 Pour préparer les prochains déploiements automatiques, consultez la [procédure GitHub Actions vers OVHcloud mutualisé](procedure_cicd_ovhcloud.md).
 
-## Voix anglaise
+## Annonces françaises et anglaises
 
-Publiez le sous-dossier `announcer-en` avec le reste des fichiers statiques. Le navigateur charge le MP3 et son index lors de la première utilisation de la voix anglaise. Le modèle [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M), voix britannique générique `bm_george`, a servi à générer les enregistrements. Le site utilise uniquement les extraits et peut les lire de la même façon sur PC et téléphone.
+Publiez le répertoire `callers` avec les autres fichiers statiques. Chaque langue contient 181 MP3 numérotés de 0 à 180. Les prises de Nicolas Vion et Jay Benham ont été assemblées et traitées. Les sources et licences figurent dans `callers/credits.txt`. Le site ne charge plus le pack généré `announcer-en`.
 
-Pour régénérer les fichiers, installez `kokoro-onnx==0.6.1` et `lameenc==1.9.0`, puis récupérez `kokoro-v1.0.int8.onnx` et `voices-v1.0.bin` dans la [publication Kokoro ONNX](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0). Exécutez `python scripts/generate_english_announcer.py kokoro-v1.0.int8.onnx voices-v1.0.bin` depuis la racine du projet. Node.js fournit les noms des scores à partir du même code que le site.
+Pendant une partie, choisissez une langue et cliquez sur « Tester le 180 ». La rubrique « Personnaliser le 180 » accepte un enregistrement local par langue dans IndexedDB. Ce choix reste propre au navigateur. Pour changer la prise par défaut pour tout le monde, remplacez `callers/fr/180.mp3` ou `callers/en/180.mp3` et mettez à jour les crédits.
 
 ## Vérifications
 

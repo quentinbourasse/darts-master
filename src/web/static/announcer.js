@@ -1,5 +1,3 @@
-import { createEnglishAudio } from "./english-audio.js";
-
 const SMALL_ENGLISH_NUMBERS = [
   "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
   "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen",
@@ -70,52 +68,75 @@ export function visitAnnouncement(turn, family, mode, language = "fr") {
   return turn.note ? score + " " + turn.note + "." : score;
 }
 
+export function scoreForCall(turn, mode) {
+  if (turn.bust) return 0;
+  if (mode === "knockout") return turn.marks ? 1 : 0;
+  const score = turn.change || turn.marks || 0;
+  return Number.isInteger(score) && score >= 0 && score <= 180 ? score : null;
+}
+
 export function createAnnouncer(report = () => {}) {
-  const synthesis = window.speechSynthesis;
-  const frenchSupported = Boolean(synthesis && window.SpeechSynthesisUtterance);
-  const english = createEnglishAudio(report);
-  const unavailable = "La voix n’a pas pu lire l’annonce. Vérifie les voix installées ou réessaie avec « Tester le 180 ».";
+  const player = new Audio();
+  const custom = new Map();
+  let db;
+
+  function setClip(language, file) {
+    if (custom.has(language)) URL.revokeObjectURL(custom.get(language));
+    custom.delete(language);
+    if (file) custom.set(language, URL.createObjectURL(file));
+  }
+
+  function openLibrary() {
+    if (!window.indexedDB) return;
+    const request = indexedDB.open("darts-master-calls", 1);
+    request.onupgradeneeded = () => request.result.createObjectStore("maximum");
+    request.onsuccess = () => {
+      db = request.result;
+      for (const language of ["fr", "en"]) {
+        const read = db.transaction("maximum").objectStore("maximum").get(language);
+        read.onsuccess = () => { if (!custom.has(language)) setClip(language, read.result); };
+      }
+    };
+  }
+
+  try { openLibrary(); } catch { /* Private browsing can deny local storage. */ }
 
   function stop() {
-    english.stop();
-    if (frenchSupported) synthesis.cancel();
+    player.pause();
     report("");
   }
 
+  function say(score, language) {
+    stop();
+    if (score === null) return;
+    const override = score === 180 && custom.get(language);
+    player.src = override || new URL("./callers/" + language + "/" + score + ".mp3", import.meta.url);
+    player.play().catch(error => {
+      if (error.name !== "AbortError") report("Lecture audio impossible. Réessayez avec « Tester le 180 ».");
+    });
+  }
+
   return {
-    supported: frenchSupported || english.supported,
-    frenchSupported,
-    englishSupported: english.supported,
-    prepareEnglish: english.prepare,
-    stop,
-    say(message, language = "fr") {
+    supported: Boolean(player.canPlayType("audio/mpeg")),
+    stop, say,
+    setMaximum(language, file) {
       stop();
-      if (language === "en") {
-        void english.say(message);
+      if (file && (file.size > 5000000 || !player.canPlayType(file.type))) {
+        report("Choisissez un fichier audio compatible de 5 Mo maximum.");
         return;
       }
-      if (!frenchSupported) {
-        report(unavailable);
+      setClip(language, file);
+      say(180, language);
+      if (!db) {
+        report("Réglage temporaire, stockage local indisponible.");
         return;
       }
-      try {
-        const voices = synthesis.getVoices().filter((voice) => /^fr\b/i.test(voice.lang));
-        const preferred = (voice) => voice.lang.toLowerCase() === "fr-fr";
-        const voice = voices.find((entry) => entry.localService && preferred(entry))
-          ?? voices.find((entry) => entry.localService) ?? voices.find(preferred) ?? voices[0];
-        const utterance = new SpeechSynthesisUtterance(message);
-        const maximum = message === "Cent quatre-vingts !";
-        utterance.lang = voice?.lang ?? "fr-FR";
-        utterance.rate = maximum ? 0.77 : message.endsWith("!") ? 0.87 : 0.96;
-        utterance.pitch = maximum ? 1.16 : message.endsWith("!") ? 1.1 : 1;
-        if (voice) utterance.voice = voice;
-        utterance.onerror = (event) => {
-          if (event.error !== "canceled" && event.error !== "interrupted") report(unavailable);
-        };
-        synthesis.speak(utterance);
-      } catch {
-        report(unavailable);
-      }
+      const tx = db.transaction("maximum", "readwrite");
+      tx.onabort = () => report("Impossible de conserver ce fichier sur cet appareil.");
+      const store = tx.objectStore("maximum");
+      if (file) store.put(file, language);
+      else store.delete(language);
     },
   };
 }
+

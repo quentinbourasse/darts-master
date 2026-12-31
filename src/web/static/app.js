@@ -12,7 +12,7 @@ import { buildLeaderboard, playerKey } from "./leaderboard.js";
 import { AIM_OPTIONS, countDarts, impactLabel, validAim } from "./impacts.js";
 import { impactSelection, playerDirectory, playerStats } from "./player-stats.js";
 import { MORPION_GRID, VARIANT_MODES, variantOptions } from "./variants.js";
-import { createAnnouncer, visitAnnouncement } from "./announcer.js";
+import { createAnnouncer, visitAnnouncement, scoreForCall } from "./announcer.js";
 import { botDart } from "./bot.js";
 import { BOT_LEVELS, BOT_NAME, MATCH_LIMIT, supportsBot, supportsSets, undoActions } from "./match.js";
 
@@ -153,6 +153,7 @@ function renderRoute(moveFocus = false) {
   if (view === "game") renderGame();
   else {
     camera.show(null);
+    hideMaximum();
     announcer.stop();
   }
   if (view === "history") renderHistory();
@@ -737,9 +738,9 @@ function renderGame() {
   $("entry-panel").setAttribute("aria-labelledby", ended ? "winner-title" : intermission ? "match-interval-title" : "turn-title");
   $("undo").disabled = !actions.length;
   $("voice-controls").hidden = !announcer.supported;
+  $("voice-toggle").textContent = profile.voice ? "Voix activée" : "Activer la voix";
   $("voice-toggle").setAttribute("aria-pressed", String(profile.voice));
-  $("voice-language").options[0].disabled = !announcer.frenchSupported;
-  $("voice-language").options[1].disabled = !announcer.englishSupported;
+
   $("voice-language").value = profile.voiceLanguage;
   renderMatchOverview(config);
   renderScoreboard();
@@ -834,6 +835,19 @@ function recordCameraDart(dart, actions, isCurrent) {
   });
 }
 
+let maximumTimer;
+function hideMaximum() {
+  clearTimeout(maximumTimer);
+  $("maximum").hidden = true;
+}
+
+function showMaximum(language) {
+  hideMaximum();
+  $("maximum").querySelector("span").textContent = language === "en" ? "Maximum!" : "Volée parfaite !";
+  $("maximum").hidden = false;
+  maximumTimer = setTimeout(hideMaximum, 3400);
+}
+
 function recordDart(dart, automated, aim) {
   if (!profile.game || gameEnded(state) || state.match?.intermission || isBotTurn() !== automated) return false;
   if (automated && (view !== "game" || setup.open || document.hidden)) return false;
@@ -850,9 +864,20 @@ function recordDart(dart, automated, aim) {
   renderRoute();
   const lastTurn = next.journal.at(-1);
   const endedTurn = next.journal.length > turnsBefore;
-  if (view === "game" && endedTurn && profile.voice) {
+  if (view === "game" && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    const target = document.querySelector(endedTurn ? ".player-score.active .player-value" : ".turn-slots .filled:last-of-type")
+      ?? Array.from(document.querySelectorAll(".turn-slots .filled")).at(-1);
+    target?.animate([{ transform: "scale(1.2)", opacity: .6 }, { transform: "none", opacity: 1 }], { duration: 300 });
+  }
+  if (view === "game" && endedTurn) {
     const language = profile.voiceLanguage;
-    announcer.say(visitAnnouncement(lastTurn, next.family, game.config.mode, language), language);
+    const score = scoreForCall(lastTurn, game.config.mode);
+    if (score === 180) showMaximum(language);
+    if (profile.voice) {
+      announcer.say(score, language);
+      $("voice-status").textContent = visitAnnouncement(lastTurn, next.family, game.config.mode, language);
+      $("voice-status").hidden = false;
+    }
   }
   if (gameEnded(next)) {
     if (view === "game") $("winner-title").focus();
@@ -1305,14 +1330,15 @@ $("next-leg").addEventListener("click", () => editProfile(() => {
   renderRoute();
   if (view === "game") $("turn-title").focus();
 }));
-$("game-view").addEventListener("click", () => {
-  if (profile.voice && profile.voiceLanguage === "en") announcer.prepareEnglish();
-}, { capture: true });
+$("maximum-file").addEventListener("change", event => {
+  const file = event.target.files[0];
+  if (file) announcer.setMaximum(profile.voiceLanguage, file);
+  event.target.value = "";
+});
+$("maximum-reset").addEventListener("click", () => announcer.setMaximum(profile.voiceLanguage, null));
 $("voice-toggle").addEventListener("click", () => {
   const enabled = !profile.voice;
-  const language = profile.voiceLanguage;
-  if (enabled) announcer.say(language === "en" ? "Announcer on." : "Annonces vocales activées.", language);
-  else announcer.stop();
+  announcer.stop();
   editProfile(() => {
     persist({ ...profile, voice: enabled }, state);
     renderRoute();
@@ -1321,7 +1347,7 @@ $("voice-toggle").addEventListener("click", () => {
 $("voice-language").addEventListener("change", (event) => {
   const voiceLanguage = event.currentTarget.value;
   announcer.stop();
-  if (voiceLanguage === "en" && profile.voice) announcer.prepareEnglish();
+  hideMaximum();
   editProfile(() => {
     persist({ ...profile, voiceLanguage }, state);
     renderRoute();
@@ -1329,10 +1355,12 @@ $("voice-language").addEventListener("change", (event) => {
 });
 $("voice-test").addEventListener("click", () => {
   const language = $("voice-language").value;
-  announcer.say(visitAnnouncement({ change: 180 }, "x01", "501", language), language);
+  showMaximum(language);
+  announcer.say(180, language);
 });
 $("undo").addEventListener("click", () => editProfile(() => {
   if (!profile.game?.actions.length) return;
+  hideMaximum();
   announcer.stop();
   const game = { ...profile.game, actions: undoActions(profile.game) };
   const next = evaluateGame(game);
