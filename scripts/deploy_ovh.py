@@ -102,6 +102,11 @@ def transfer(site, operation):
         )
         with client.open_sftp() as sftp:
             root = sftp.normalize(destination)
+            logged_root = "/".join(
+                "<sftp-user>" if part == settings["USER"] else part
+                for part in root.split("/")
+            )
+            print(f"Resolved SFTP root: {logged_root!r}", flush=True)
             marker = posixpath.join(root, ".darts-master-deploy")
             mode = remote_mode(sftp, marker)
             if mode is None or not stat.S_ISREG(mode):
