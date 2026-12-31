@@ -44,6 +44,35 @@ Envoyer uniquement `{"action":"logout"}`. Le serveur révoque la session du cook
 | 429 | `rate_limited`. Attendre le nombre de secondes indiqué par `Retry-After`. |
 | 503 | `service_unavailable`. Vérifier l’état de la session puis réessayer. |
 
+## Mon espace · POST /api/profile.php
+
+Le [module personnel](../../../src/web/static/profile.js) est accessible depuis le pseudo ou l’icône du compte connecté, à l’adresse `#mon-compte`. Les données de profil viennent de MySQL et la photo du répertoire privé. Aucune sauvegarde de partie locale n’est modifiée.
+
+La route accepte un objet JSON de 3 Mio maximum depuis `https://darts-master.fr`, sans paramètre d’URL. Le serveur identifie le titulaire par le cookie de session, y compris pour un administrateur. Les champs supplémentaires sont refusés.
+
+| Action | Champs supplémentaires | Réponse 200 |
+| --- | --- | --- |
+| `read` | Aucun | Fiche du titulaire |
+| `update` | `version`, `nickname`, `country_code`, éventuellement `avatar` | Fiche actualisée |
+| `password` | `current_password`, `password`, `password_confirmation` | `{"status":"changed"}` et expiration du cookie |
+
+La fiche contient `email`, `nickname`, `role`, `country_code`, `visibility`, `created_at`, `nickname_available_at`, `avatar` et `version`. Les dates sont en UTC. Le client renvoie la version lue pour éviter d’écraser une modification concurrente. La photo est un JPEG réencodé en URL de données ou `null`. Omettre le champ pour conserver la photo, envoyer `null` pour la retirer. La validation du pays, du pseudo et des images reprend les règles d’inscription.
+
+Le premier changement de pseudo est possible immédiatement. Tout changement, y compris de casse, déclenche un délai de 30 jours. Pendant ce délai, `nickname_available_at` indique la prochaine date autorisée. Le pays et la photo restent modifiables. Un conflit de pseudo annule la mise à jour entière.
+
+Le changement de mot de passe exige le mot de passe actuel et un nouveau mot de passe différent, confirmé et conforme aux règles d’inscription. La transaction révoque les sessions et les liens de récupération encore ouverts de ce compte. Le joueur se reconnecte ensuite.
+
+| HTTP | Comportement |
+| --- | --- |
+| 401 | `session_expired`, redemander la connexion. |
+| 403 | Origine refusée ou `wrong_password`, mot de passe actuel incorrect. |
+| 409 | `nickname_taken`, `nickname_locked` ou `profile_changed`. Dans ce dernier cas, recharger la fiche. |
+| 422 | Champs invalides ou nouveau mot de passe identique à l’ancien. |
+| 429 | Limite par compte sur dix minutes, 30 mises à jour de profil ou 8 tentatives de changement de mot de passe. Le serveur indique le délai dans `Retry-After`. |
+| 503 | Service indisponible. Relire le profil avant de réessayer si le résultat est incertain. |
+
+Les [tests PHP](../../../tests/api_profile.php) vérifient les droits, la concurrence entre versions, les photos et la révocation des accès. Les [tests du client](../../../tests/web_profile.test.mjs) couvrent les champs transmis et les erreurs de session.
+
 ## Mot de passe oublié · POST /api/password-reset.php
 
 Envoyer un objet JSON depuis `https://darts-master.fr`, limité à 4 096 octets, sans paramètre d’URL. Les champs supplémentaires sont refusés.
@@ -56,13 +85,17 @@ Envoyer un objet JSON depuis `https://darts-master.fr`, limité à 4 096 octets,
 
 ### Demande par e-mail
 
+Dans la fenêtre de connexion, « Mot de passe oublié ? » reprend l’adresse saisie et efface le mot de passe. Le [module d’accueil](../../../src/web/static/welcome.js) envoie seulement l’action et l’adresse, puis propose de revenir à la connexion. En cas de limitation, le bouton d’envoi est désactivé pendant le délai indiqué par le serveur.
+
 Afficher « Si un compte correspond à cette adresse, vous recevrez un lien valable 30 minutes. » Le serveur prépare la même réponse avant la recherche du compte et la tentative d’envoi. Avec [FastCGI](https://www.php.net/manual/fr/function.fastcgi-finish-request.php), PHP termine la réponse avant cet envoi. À défaut, PHP demande de vider le tampon de sortie. Vérifier les délais sur l’hébergement réel, car un intermédiaire peut différer la réponse. Le code 202 confirme la prise en compte de la demande sans garantir la réception du message.
 
 Le serveur envoie le [courriel HTML](../../../src/api/mail/password-reset.html) et sa version texte uniquement à l’adresse enregistrée d’un compte actif et vérifié. Le courriel reprend le bandeau des invitations. Le lien est de la forme `https://darts-master.fr/#mot-de-passe/<jeton>`. Le destinataire dispose de 30 minutes à partir de l’enregistrement du lien après acceptation SMTP. Le serveur stocke uniquement l’empreinte SHA-256 du jeton aléatoire de 32 octets représenté en hexadécimal. Un refus SMTP préserve le lien précédent. Après acceptation, le serveur recontrôle le compte, révoque le lien précédent et enregistre le nouveau en transaction. Une modification du compte pendant l’envoi ou un échec d’enregistrement peuvent empêcher l’activation du lien reçu. Redemander un lien si nécessaire.
 
 ### Choix du nouveau mot de passe
 
-Le futur formulaire lit le fragment en mémoire et le retire immédiatement de l’URL. Ne pas enregistrer le lien dans le stockage local, les journaux ou les statistiques. Vérifier le jeton avec `inspect`, puis appeler `reset` uniquement lorsque l’utilisateur confirme le nouveau mot de passe. L’ouverture du lien par une messagerie ne consomme rien. Voir les [recommandations OWASP sur la récupération de compte](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html).
+Le [formulaire de réinitialisation](../../../src/web/static/password-reset.js) remplace immédiatement le fragment par `#mot-de-passe` et garde le jeton en mémoire. Après rechargement, rouvrir le lien complet du courriel. Ne pas enregistrer le lien dans le stockage local, les journaux ou les statistiques. Le formulaire vérifie le jeton avec `inspect`, puis appelle `reset` uniquement lorsque l’utilisateur confirme le nouveau mot de passe. L’ouverture du lien par une messagerie ne consomme rien. Voir les [recommandations OWASP sur la récupération de compte](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html).
+
+L’inscription et la récupération utilisent les [mêmes contrôles de saisie](../../../src/web/static/account-link.js). Après validation, les champs sont effacés et le bouton « Se connecter » ouvre la fenêtre de connexion. En cas de réponse perdue, l’écran propose de tester le nouveau mot de passe sans répéter la modification. Les [tests du parcours](../../../tests/web_password_reset.test.mjs) vérifient le traitement du lien, les appels et les erreurs.
 
 La même règle de 15 à 128 caractères s’applique à l’inscription et à la réinitialisation. Seul un remplacement réussi consomme le lien. La consommation, la mise à jour de l’empreinte Argon2id et la révocation de toutes les sessions du titulaire sont atomiques. Le serveur expire aussi le cookie courant s’il correspond au compte concerné. Les autres comptes et les données de jeu locales restent intacts. Aucune reconnexion automatique.
 
@@ -107,6 +140,12 @@ Pour la bêta, le compteur autorise dix soumissions valides par adresse réseau 
 ## Administration des invitations · /api/admin-invitations.php
 
 Toutes les opérations exigent une session active d’administrateur. Une session absente ou invalide renvoie 401, un compte joueur reçoit 403. Aucune opération publique ne permet de créer, lister ou modifier l’invitation initiale du propriétaire.
+
+### Écran d’administration
+
+L’entrée « Admin » (bouclier sur mobile) ouvre `#administration` uniquement pour un administrateur connecté. Le [module de gestion](../../../src/web/static/admin.js) charge les pages de la liste choisie, affiche les lignes par groupes de 25 et permet de filtrer par statut ou de rechercher un prénom ou une adresse. Le compteur de l’onglet Demandes indique les demandes en attente. L’heure affichée est celle du navigateur. Les coordonnées et les messages sont affichés comme texte et restent en mémoire le temps de la consultation.
+
+Chaque décision ouvre une confirmation. « Inviter un joueur » permet de saisir directement une adresse. Si l’envoi échoue après création, retrouver la ligne « Non envoyée » dans Invitations et choisir « Renvoyer ». Après une réponse incertaine, vérifier le statut actualisé avant toute nouvelle action. Les [tests du client](../../../tests/web_admin.test.mjs) couvrent les autorisations, les filtres, la pagination et les réponses du serveur.
 
 ### Consultation
 
@@ -222,14 +261,14 @@ Le [module d’accueil](../../../src/web/static/welcome.js) lit d’abord la ses
 | Action | Résultat |
 | --- | --- |
 | Essayer le 501 | Ouvre les options de la démo. La validation réserve une partie avant d’ouvrir le tableau de score. Une partie active peut être reprise après rechargement. |
-| Se connecter | Ouvre le formulaire e-mail et mot de passe. Après connexion, le site relit la session avant d’afficher les modes, l’historique et le classement local. La déconnexion se fait depuis le bouton du compte avec confirmation. |
+| Se connecter | Ouvre le formulaire e-mail et mot de passe. Après connexion, le site relit la session avant d’afficher les modes, l’historique et le classement local. Le bouton de déconnexion à côté du pseudo demande une confirmation. |
 | Demander une invitation | Ouvre le formulaire prénom, e-mail et message facultatif. Le message de réception reste identique pour une nouvelle demande et une adresse déjà connue. |
 
 Le [jeu](../../../src/web/static/app.js) utilise trois clés locales. `darts-master:v1` conserve le jeu complet et ses archives locales. `darts-master:guest:v1` garde la démo à part. `darts-master:guest:v1:pending` permet de retrouver la configuration si la réponse de réservation est perdue. Seul un identifiant confirmé par l’API permet de reprendre. Les lancers et noms de joueurs restent dans le navigateur. Les comptes ne synchronisent pas encore les archives.
 
 Après la fin ou l’abandon confirmé, le site propose la connexion et la demande d’invitation. Une démo interrompue sans sauvegarde correspondante peut être abandonnée. Un échec de vérification affiche une nouvelle tentative. Sur la boucle locale uniquement, le serveur Python sans API PHP renvoie 404 à la lecture de session et conserve le jeu local complet.
 
-Avant publication du nouvel accueil, installer les routes PHP et leurs dépendances privées sur le même hébergement. Le déploiement automatique actuel ne publie que les fichiers statiques. L’écran de réinitialisation reste à intégrer avant l’envoi de véritables invitations. Les [tests du parcours d’accueil](../../../tests/web_welcome.test.mjs) s’exécutent avec les autres tests web.
+Le [workflow OVH](../../procedure_cicd_ovhcloud.md) publie ensemble l’accueil, les routes PHP et leurs dépendances privées. Vérifier les parcours d’inscription et de récupération sur l’hébergement avant l’ouverture de la bêta. Les [tests du parcours d’accueil](../../../tests/web_welcome.test.mjs) s’exécutent avec les autres tests web.
 
 ## Test local
 
@@ -261,6 +300,8 @@ Les [tests de démo](../../../tests/api_guest_trial.php) lancent deux réservati
 | [GuestTrial.php](../../../src/api/GuestTrial.php) | `darts-private/api/GuestTrial.php` |
 | [auth.php](../../../src/api/public/auth.php) | `www/api/auth.php` |
 | [Authentication.php](../../../src/api/Authentication.php) | `darts-private/api/Authentication.php` |
+| [profile.php](../../../src/api/public/profile.php) | `www/api/profile.php` |
+| [Profile.php](../../../src/api/Profile.php) | `darts-private/api/Profile.php` |
 | [password-reset.php](../../../src/api/public/password-reset.php) | `www/api/password-reset.php` |
 | [PasswordReset.php](../../../src/api/PasswordReset.php) | `darts-private/api/PasswordReset.php` |
 | [Password.php](../../../src/api/Password.php) | `darts-private/api/Password.php` |
@@ -280,4 +321,6 @@ Les [tests de démo](../../../tests/api_guest_trial.php) lancent deux réservati
 | [Database.php](../../../src/api/Database.php) | `darts-private/api/Database.php` |
 | Configuration fictive générée pour le test | `darts-private/database.json` |
 
-Le fichier de connexion peut aussi être désigné par `DARTS_DB_CONFIG`. Le déploiement automatique actuel concerne uniquement `src/web/static`. Cette étape ne publie aucun fichier PHP.
+Le fichier de connexion peut aussi être désigné par `DARTS_DB_CONFIG`. Le workflow publie les routes dans `www/api` et leurs dépendances dans `darts-private/api` et `darts-private/PHPMailer`. Ne jamais placer le dossier `darts-private` dans `www`.
+
+Si l’accueil affiche « Service indisponible » sous les boutons, contrôler dans une fenêtre privée les deux GET lancés à l’ouverture. Sans cookie, `/api/session.php` doit répondre en JSON avec `authenticated: false`, puis `/api/guest-trial.php` avec `status: uninitialized`. Une réponse HTML 404 nécessite de vérifier le répertoire public de l’hébergement et la présence des routes dans `www/api`. Ces deux lectures ne valident ni la connexion MySQL pour un compte ni l’envoi SMTP.

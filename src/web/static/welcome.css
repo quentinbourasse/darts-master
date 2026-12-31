@@ -71,6 +71,8 @@
 #access-submit { min-height:48px; font-size:1rem; }
 .access-switch { color:var(--text); background:none; border:none; min-height:40px; font-weight:600; font-size:.9rem; }
 .access-switch:hover { color:var(--lime); }
+#forgot-password { justify-self:end; padding:0; color:var(--lime); margin-block:-10px -6px; }
+#forgot-password:hover { text-decoration:underline; }
 #access-error, #setup-error { margin:0; }
 @media (max-width:1020px) {
   .welcome-hero { min-height:500px; }

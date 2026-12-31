@@ -1,10 +1,10 @@
 # Déployer Darts Master d’un dépôt GitHub vers OVHcloud mutualisé
 
-**Choix recommandé** · GitHub Actions exécute les tests, prépare une archive de `src/web/static`, puis publie les fichiers sur OVHcloud en **SFTP**. Le runner GitHub exécute Node.js et Python pour les tests. L’hébergement OVH sert le site en HTTPS. Les offres Starter et Perso permettent d’activer le transfert SFTP via la console, sans accès au terminal SSH. [Activer le SFTP chez OVHcloud](https://docs.ovhcloud.com/fr/guides/web-cloud/web-hosting/enable-sftp)
+Le [workflow GitHub Actions](../.github/workflows/ovh.yml) teste puis publie le site, l’API PHP et PHPMailer par SFTP. L’hébergement sert la bêta en HTTPS. Les configurations de production restent sur OVH. Le compte SFTP doit accéder au dossier public et à son voisin `darts-private`.
 
 Commence par un lancement manuel depuis GitHub Actions. Après une première publication manuelle réussie, tu peux activer le déploiement après chaque modification de `main` dont les tests passent. La procédure de retour arrière figure ci-dessous. Dans cette procédure, `main` désigne la branche de production. Adapte le nom si le dépôt en utilise un autre.
 
-OVHcloud propose aussi une intégration Git avec webhook. Elle met à jour le site à la réception d’un événement du dépôt et demande un dossier racine vide pour l’association initiale. Garde un seul mécanisme de publication sur le dossier de production. Ici, GitHub Actions contrôle quelle version testée est envoyée et permet de publier uniquement le dossier web. [Intégration Git d’OVHcloud](https://docs.ovhcloud.com/fr/guides/web-cloud/web-hosting/git-integration-webhosting)
+OVHcloud propose aussi une intégration Git avec webhook. Elle met à jour le site à la réception d’un événement du dépôt et demande un dossier racine vide pour l’association initiale. Garde un seul mécanisme de publication sur le dossier de production. Ici, GitHub Actions contrôle quelle version testée est envoyée. [Intégration Git d’OVHcloud](https://docs.ovhcloud.com/fr/guides/web-cloud/web-hosting/git-integration-webhosting)
 
 ## 1. Préparer l’hébergement OVHcloud
 
@@ -32,39 +32,22 @@ Dans **Settings → Environments**, crée `production`, limite les déploiements
 
 Réserve les identifiants OVH au seul job de publication et à ses étapes qui en ont besoin. Utilise `permissions: contents: read` comme point de départ pour le jeton GitHub, désactive la persistance des identifiants de `checkout` et épingle les actions utilisées par leur SHA complet. Les pull requests exécutent les tests avec l’événement `pull_request` et n’accèdent pas aux secrets de production. [Bonnes pratiques GitHub Actions](https://docs.github.com/en/actions/reference/security/secure-use)
 
-## 3. Ajouter le workflow au dépôt pendant l’implémentation
+## 3. Fonctionnement du workflow
 
-Prévois un fichier `.github/workflows/ovh.yml` avec deux jobs sur un runner Ubuntu GitHub.
+Le job `verify` teste JavaScript et Python, vérifie les empreintes des modèles caméra, puis exécute [la suite PHP](../scripts/check_api_session.py) avec MySQL 8.4 et un serveur SMTP simulé dans Docker. Il télécharge PHPMailer à la révision fixée et vérifie les empreintes des fichiers utilisés. Le [script de préparation](../scripts/ovh_release.py) assemble le paquet pour chaque contrôle. Seules les exécutions sur `main` produisent un artefact de publication.
 
-| Job | Déclenchement et résultat attendu |
+| Contenu de l’archive | Destination OVH |
 | --- | --- |
-| `verify` | Pull request, push sur `main` ou lancement manuel. Exécute les tests et vérifie les fichiers de caméra. Sur une exécution de `main` réussie, archive les fichiers publics validés et conserve l’archive dans les artefacts GitHub du run. |
-| `deploy` | Dépend de `verify`. Sur `main`, se lance par `workflow_dispatch`, ou après un `push` quand `OVH_AUTO_DEPLOY` vaut `true`. Utilise l’environnement `production`, télécharge l’archive du même run, la publie en SFTP et contrôle la réponse HTTPS. |
+| `www/` | Racine publique marquée par `.darts-master-deploy`, y compris `.htaccess` et `version.json` |
+| `www/api/` | Huit routes issues de `src/api/public` |
+| `darts-private/api/` | Modules PHP privés et modèles de courriels |
+| `darts-private/PHPMailer/` | Trois classes PHP et leur licence |
 
-Pour `deploy`, utilise un groupe de concurrence unique, par exemple `ovh-production`, avec `cancel-in-progress: false`. Une nouvelle publication attend ainsi la fin du transfert déjà en cours. Avant de transférer une publication normale, vérifie que son commit correspond toujours à la tête de la branche de production, afin qu’un run plus ancien terminé tardivement ne remplace pas une version plus récente. [Concurrence GitHub Actions](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency), [Lancer un workflow manuellement](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)
+Les chemins de l’API sont énumérés dans le script de préparation. Lors d’un ajout, mettre à jour cette liste et les tests. Les fichiers `database.json` et `smtp.json` doivent déjà exister sur OVH, dans `darts-private`. Le script vérifie leur présence par leurs métadonnées. Il ne transfère ni ces fichiers, ni les photos, ni les compteurs, ni le script d’invitation du premier administrateur. Les migrations MySQL restent une opération distincte.
 
-### Tests et préparation de l’archive
+Le job `deploy` utilise l’environnement `production`. Il vérifie l’empreinte de l’archive et, avant publication, le commit courant de `main`. Les déploiements sont sérialisés. Le [script SFTP](../scripts/deploy_ovh.py) déduit le chemin privé à partir du parent de la racine publique résolue. Par exemple, pour `/home/compte/www`, il attend `/home/compte/darts-private`. Un accès limité à la racine publique ne suffit pas. Si le test échoue, vérifier le périmètre du compte SFTP et le chemin public avant toute nouvelle tentative.
 
-Depuis la racine du dépôt, après installation de Node.js 24 et Python 3.12 sur le runner, le job exécute les contrôles suivants.
-
-```bash
-node --test tests/web*.test.mjs
-python -m pip install --require-hashes -r requirements-bootstrap.txt
-python -m pip install --only-binary=:all: -r requirements.txt
-python -B -m pytest -q -p no:cacheprovider
-(cd src/web/static/camera-model && sha256sum -c SHA256SUMS)
-tar -czf "$RUNNER_TEMP/darts-master.tar.gz" -C src/web/static .
-```
-
-L’archive doit contenir `index.html`, `.htaccess`, `camera-model/` et `announcer-en/` à sa racine. Le `.` passé à `tar` inclut les fichiers cachés. Ajoute une vérification des entrées et produis le SHA-256 de l’archive. Stocke les deux fichiers comme artefact identifié par le commit et vérifie l’empreinte dans `deploy` avant extraction. [Artefacts GitHub Actions](https://docs.github.com/en/actions/concepts/workflows-and-actions/workflow-artifacts)
-
-### Publication SFTP
-
-Prévois un script de transfert versionné, par exemple `scripts/deploy_ovh.py`, avec une version maintenue et verrouillée de Paramiko. Il reçoit ses identifiants via l’environnement, charge la clé d’hôte validée et refuse les connexions si elle ne correspond pas. Le script prend l’arborescence extraite comme source et le dossier OVH validé comme destination. Le dépôt Git, `.env`, le prototype OpenCV, les archives des joueurs et les fichiers SQL restent hors de l’archive publique. [Client et transferts SFTP Paramiko](https://docs.paramiko.org/en/stable/api/sftp.html)
-
-- Vérifie le dossier distant avant d’écrire, notamment avec un fichier témoin de déploiement présent uniquement à la racine attendue. Refuse les liens symboliques dans le contenu publié et les chemins qui sortent de la destination. Le journal peut afficher le commit et le nombre de fichiers, avec les identifiants hors des logs.
-- Envoie les fichiers avec des noms temporaires, vérifie les tailles puis remplace-les. Publie `index.html` après ses ressources. Valide la capacité de remplacement sur un fichier témoin avant d’appliquer la publication. Si le serveur ne permet pas un remplacement sûr, arrête le déploiement avant de modifier les fichiers en ligne. La mise à jour de la totalité du site reste progressive. Traite le retrait des anciens fichiers distants séparément.
-- Après transfert, vérifie le code `200` de la page, les en-têtes de sécurité de `.htaccess`, les réponses pour les deux modèles DeepDarts et le type `application/wasm`. Prévois un contrôle de version, par exemple un `version.json` généré dans l’archive avec l’identifiant du commit et publié après `index.html`. Demande-le sans réutiliser la réponse en cache et compare-le au commit attendu. En cas d’écart, marque le run en échec.
+Le script contrôle les deux destinations et teste le remplacement de fichiers témoins avant la mise à jour. Il publie les dépendances privées puis les fichiers publics, en terminant par `index.html` et `version.json`. Le remplacement est atomique par fichier. Une coupure peut laisser une version partiellement déployée. Le script ne supprime pas les anciens fichiers du serveur.
 
 ## 4. Tester, activer et restaurer
 
@@ -73,8 +56,9 @@ Le [workflow OVH](../.github/workflows/ovh.yml) utilise `main` comme branche de 
 1. Sauvegarde le contenu du dossier public OVH depuis ton client SFTP, y compris le `.htaccess` en service. Conserve cette copie hors du dossier public.
 2. Dans ce dossier public, crée avec FileZilla le fichier `.darts-master-deploy` contenant uniquement `darts-master`. Renseigne `OVH_REMOTE_DIR` avec le chemin du dossier tel qu'il apparaît dans le client SFTP. Le script exige ce repère avant toute écriture.
 3. Configure les variables et les secrets dans l’environnement GitHub `production` selon le tableau ci-dessus. Pour le lancement manuel, la variable `OVH_AUTO_DEPLOY` est facultative.
-4. Une fois le workflow présent sur `main`, ouvre **Actions → Darts Master · OVH → Run workflow**, sélectionne `main` et lance `probe`. Le script lit le repère, teste le transfert et le remplacement dans un dossier temporaire, puis retire les fichiers témoins. Si le test échoue, examine le journal avant de lancer une publication.
-5. Si `probe` réussit, relance avec `publish`. Le workflow publie les fichiers testés, vérifie la redirection HTTPS et le type WebAssembly, puis compare le fichier `version.json` au commit attendu.
+4. Vérifie que le compte SFTP accède aussi à `darts-private` et que les deux fichiers de configuration y sont présents. Les migrations 0001 à 0003 doivent avoir été appliquées pour la bêta.
+5. Ouvre **Actions → Darts Master · OVH → Run workflow** sur `main`. Choisis `probe` pour tester les deux dossiers avec des fichiers temporaires.
+6. Si le contrôle réussit, relance avec `publish`. Le workflow vérifie le HTTPS, le type WebAssembly, le commit publié et les réponses JSON anonymes de `/api/session.php` et `/api/guest-trial.php`. Ces deux lectures ne démarrent aucune partie et n’envoient aucun courriel.
 
 ### Activer le déploiement automatique
 
@@ -87,6 +71,6 @@ Dans **Settings → Secrets and variables → Actions → Variables**, ajoute la
 3. Teste un retour arrière avec l’archive de la dernière version validée, repérée par son commit. Garde une copie durable de cette archive en dehors de la rétention des artefacts Actions. Pour une restauration, suspends l’automatisation, republie cette archive par le même transfert SFTP et refais les contrôles HTTPS. [Télécharger un artefact GitHub](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts)
 4. Protège `main` avec le contrôle `verify` si le forfait le permet.
 
-## Quand l’API PHP et MySQL seront prêtes
+## Restauration avec l’API
 
-Ajouter explicitement le code PHP public à un futur paquet et exécuter des tests PHP dans la CI. Conserver les identifiants MySQL et la configuration serveur hors de la racine publique. Au premier déploiement avec une base, sauvegarder les données, puis appliquer les migrations de schéma via une opération distincte, contrôlée et testée sur OVH. Le retour arrière des fichiers web et celui des données SQL suivent chacun leur procédure. [Étude MySQL sur OVH mutualisé](etudes/etude_stockage_bdd.md)
+Utilise une archive complète contenant les deux dossiers. Les anciennes archives statiques sont incompatibles avec ce transfert. Contrôle séparément la compatibilité des migrations avec la version restaurée. Sauvegarde la base avant toute migration. [Étude MySQL sur OVH mutualisé](etudes/etude_stockage_bdd.md)

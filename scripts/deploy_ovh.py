@@ -1,4 +1,4 @@
-"""Publish the tested static site to the OVH SFTP root."""
+"""Publish the tested website and PHP API to separate OVH SFTP directories."""
 
 import errno
 import json
@@ -44,7 +44,7 @@ def probe_replace(sftp, root):
     print("SFTP write, replace and read-back succeeded.")
 
 
-def publish(sftp, root, site):
+def check_targets(sftp, root, site):
     entries = sorted(site.rglob("*"), key=lambda path: path.relative_to(site).as_posix())
     for path in entries:
         if path.is_symlink() or not (path.is_dir() or path.is_file()):
@@ -54,17 +54,23 @@ def publish(sftp, root, site):
         expected_type = stat.S_ISDIR if path.is_dir() else stat.S_ISREG
         if mode is not None and not expected_type(mode):
             raise RuntimeError(f"Unexpected remote entry: {path.name}")
+    return entries
 
+
+def publish(sftp, root, site, entries, *, private=False):
     for folder in (path for path in entries if path.is_dir()):
         remote = posixpath.join(root, folder.relative_to(site).as_posix())
         if remote_mode(sftp, remote) is None:
-            sftp.mkdir(remote)
+            sftp.mkdir(remote, mode=0o700 if private else 0o755)
 
     files = [path for path in entries if path.is_file()]
     final_files = [site / "index.html", site / "version.json"]
+    if private:
+        final_files = []
     for path in [path for path in files if path not in final_files] + final_files:
         remote = posixpath.join(root, path.relative_to(site).as_posix())
-        temporary = posixpath.join(posixpath.dirname(remote), f".ovh-upload-{uuid4().hex}")
+        suffix = ".php" if path.suffix == ".php" else ""
+        temporary = posixpath.join(posixpath.dirname(remote), f".ovh-upload-{uuid4().hex}{suffix}")
         try:
             uploaded = sftp.put(str(path), temporary)
             if uploaded.st_size != path.stat().st_size:
@@ -74,6 +80,36 @@ def publish(sftp, root, site):
             if remote_mode(sftp, temporary) is not None:
                 sftp.remove(temporary)
     print(f"Published {len(files)} files.")
+
+
+def deploy_release(sftp, root, release, operation):
+    if __package__:
+        from .ovh_release import validate
+    else:
+        from ovh_release import validate
+
+    validate(release)
+    # The PHP routes resolve darts-private relative to the parent of the marked web root.
+    # Refuse a connection confined to www instead of creating a private tree inside www.
+    if operation not in {"probe", "publish"} or not posixpath.basename(root):
+        raise ValueError("SFTP must expose the parent of the public directory.")
+    private = posixpath.join(posixpath.dirname(root), "darts-private")
+    mode = remote_mode(sftp, private)
+    if private == root or not mode or not stat.S_ISDIR(mode) or sftp.normalize(private) != private:
+        raise RuntimeError("Expected a separate darts-private directory next to the web root.")
+    for config in ("database.json", "smtp.json"):
+        mode = remote_mode(sftp, posixpath.join(private, config))
+        if not mode or not stat.S_ISREG(mode):
+            raise RuntimeError(f"Missing regular file in darts-private: {config}")
+
+    # Check both trees before replacing any file. Never read or upload production data.
+    private_entries = check_targets(sftp, private, release / "darts-private")
+    web_entries = check_targets(sftp, root, release / "www")
+    probe_replace(sftp, private)
+    probe_replace(sftp, root)
+    if operation == "publish":
+        publish(sftp, private, release / "darts-private", private_entries, private=True)
+        publish(sftp, root, release / "www", web_entries)
 
 
 def transfer(site, operation):
@@ -139,14 +175,26 @@ def transfer(site, operation):
             with sftp.open(marker, "rb") as file:
                 if file.read(64).strip() != b"darts-master":
                     raise RuntimeError("Invalid deployment marker.")
-            probe_replace(sftp, root)
-            if operation == "publish":
-                publish(sftp, root, site)
+            deploy_release(sftp, root, site, operation)
 
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         return None
+
+
+def verify_api(opener, origin):
+    endpoints = {
+        "/api/session.php": {"authenticated": False, "user": None},
+        "/api/guest-trial.php": {"status": "uninitialized"},
+    }
+    for path, expected in endpoints.items():
+        request = Request(origin + path, headers={"Cache-Control": "no-cache", "Accept": "application/json"})
+        with opener.open(request, timeout=15) as response:
+            if (response.status != 200 or response.headers.get_content_type() != "application/json"
+                    or json.load(response) != expected):
+                raise RuntimeError(f"Unexpected anonymous API response for {path}")
+        print(f"Verified GET {path}.")
 
 
 def verify(site_url, commit):
@@ -180,7 +228,8 @@ def verify(site_url, commit):
     with opener.open(request, timeout=15) as response:
         if json.load(response).get("commit") != commit:
             raise RuntimeError("The published commit does not match the workflow run.")
-    print(f"HTTPS, published commit and WebAssembly MIME verified for {commit}.")
+    verify_api(opener, origin)
+    print(f"HTTPS, API, published commit and WebAssembly MIME verified for {commit}.")
 
 
 if __name__ == "__main__":

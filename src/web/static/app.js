@@ -18,6 +18,9 @@ import { BOT_LEVELS, BOT_NAME, MATCH_LIMIT, supportsBot, supportsSets, undoActio
 import { abandonGuestTrial, finishGuestTrial, readGuestTrial, resumeGuestTrial, startGuestTrial } from "./guest-trial.js";
 import { failureText, GUEST_KEY, initWelcome, readAccess, showWelcome } from "./welcome.js";
 import { initRegistration, takeInvitation } from "./registration.js";
+import { initPasswordReset, takeResetLink } from "./password-reset.js";
+import { initPersonal } from "./profile.js";
+import { initAdmin } from "./admin.js";
 
 const $ = (id) => document.getElementById(id);
 const setup = $("setup");
@@ -29,8 +32,13 @@ const announcer = createAnnouncer((message) => {
 const dateFormat = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle: "short" });
 const numberFormat = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 });
 const marksSymbols = ["·", "/", "×", "✓"];
-const routes = { "#partie": "game", "#historique": "history", "#classement": "ranking", "#regles": "rules", "#inscription": "registration" };
-const views = ["home", "game", "history", "ranking", "rules", "registration"];
+const routes = {
+  "#partie": "game", "#historique": "history", "#classement": "ranking", "#regles": "rules",
+  "#inscription": "registration", "#mot-de-passe": "registration",
+  "#mon-compte": "personal", "#administration": "admin",
+};
+const views = ["home", "game", "history", "ranking", "rules", "registration", "personal", "admin"];
+let isAdmin = false;
 const staleEdit = "La partie a changé dans un autre onglet. Vérifiez le score avant de continuer.";
 const historyPageSize = 25;
 const configurableRounds = ["free", "superBull", "prisoner"];
@@ -151,8 +159,15 @@ function persist(next, nextState, { allowTemporary = true } = {}) {
 }
 
 function renderRoute(moveFocus = false) {
+  const previous = view;
   const hash = window.location.hash;
   view = Object.hasOwn(routes, hash) ? routes[hash] : "home";
+  if (view === "personal" && document.documentElement.dataset.access !== "member") view = "home";
+  if (view === "admin" && !isAdmin) view = "home";
+  if (previous === "admin" && view !== previous) admin.close();
+  if (view === "admin" && previous !== view) admin.open();
+  if (previous === "personal" && view !== previous) personal.close();
+  if (view === "personal" && previous !== view) personal.open();
   if (isGuest() && (["history", "ranking"].includes(view) || (view === "game" && !hasDemo()))) view = "home";
   if (view === "game" && !profile.game) view = "home";
   if (view !== "ranking" && $("player-profile").open) $("player-profile").close();
@@ -1435,8 +1450,10 @@ async function refreshDemo() {
     profileKey = access.kind === "guest" ? GUEST_KEY : STORAGE_KEY;
     document.documentElement.dataset.access = access.kind;
     $("local-status").hidden = access.kind !== "local";
-    $("account-menu").hidden = access.kind !== "member";
-    if (access.user) $("account-menu").textContent = access.user.nickname + " · Déconnexion";
+    $("member-actions").hidden = access.kind !== "member";
+    isAdmin = access.kind === "member" && access.user.role === "admin";
+    $("admin-link").hidden = !isAdmin;
+    $("account-name").textContent = access.user?.nickname ?? "";
     trial = access.trial ?? { status: "unavailable" };
     authorizedId = null;
     if (!unsaved) loadSavedGame();
@@ -1538,14 +1555,21 @@ function applyExternalProfile(raw) {
 }
 
 function enterRoute(initial = false) {
-  const token = takeInvitation(location, history);
+  const reset = takeResetLink(location, history);
+  const token = reset ?? takeInvitation(location, history);
+  activeLink?.close();
+  activeLink = null;
   if (token !== null) {
     accessRevision++;
     for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
-    registration.open(token);
+    document.documentElement.setAttribute("data-registration", "");
+    $("signup-back").hidden = false;
+    activeLink = reset !== null ? passwordReset : registration;
+    activeLink.open(token);
     renderRoute(true);
   } else if (initial || view === "registration") {
-    if (!initial) registration.close();
+    document.documentElement.removeAttribute("data-registration");
+    $("signup-back").hidden = $("registration-view").hidden = true;
     refreshDemo();
   } else {
     renderRoute(true);
@@ -1565,6 +1589,21 @@ initKeypad();
 for (const [aim, label] of Object.entries(AIM_OPTIONS)) $("aim-choice").append(new Option(label, aim));
 const showAccount = initWelcome({ abandon: abandonDemo, onDialogChange: scheduleBot });
 const registration = initRegistration(showAccount);
+const passwordReset = initPasswordReset(showAccount);
+async function endSession(reason) {
+  history.replaceState(null, "", "#accueil");
+  document.documentElement.dataset.access = "guest";
+  $("member-actions").hidden = true;
+  isAdmin = false;
+  $("admin-link").hidden = true;
+  personal.close();
+  admin.close();
+  await refreshDemo();
+  if (reason) showAccount(reason);
+}
+const personal = initPersonal(endSession);
+const admin = initAdmin(endSession);
+let activeLink = null;
 setup.addEventListener("cancel", event => { if (starting) event.preventDefault(); });
 $("try-demo").addEventListener("click", async () => {
   if (trial.status === "error") return refreshDemo();

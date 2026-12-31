@@ -1,6 +1,6 @@
 # Déployer Darts Master
 
-Le dossier à publier est `src/web/static`. Il contient l’interface et le moteur de jeu. Darts Master fonctionne sur un hébergement statique sans build ni base de données. [Déploiement sur un VPS OVHcloud](procedure_vps_ovhcloud.md)
+Le dossier `src/web/static` contient l’interface et le moteur de jeu. La bêta privée nécessite aussi l’API PHP et MySQL. [Publication par GitHub Actions](procedure_cicd_ovhcloud.md) · [Déploiement sur un VPS OVHcloud](procedure_vps_ovhcloud.md)
 
 ## Aperçu local
 
@@ -14,12 +14,12 @@ Ouvrez [Darts Master](http://127.0.0.1:8000/). Le serveur Python de cette comman
 
 ## Publication
 
-1. Choisissez un hébergement statique avec HTTPS.
-2. Publiez **le contenu** de `src/web/static`, avec `index.html` à la racine publiée. Si l’hébergeur demande un dossier de sortie, indiquez `src/web/static` et laissez la commande de build vide.
+1. Choisissez un hébergement HTTPS avec PHP et MySQL. Le client contacte `/api` sur la même origine.
+2. Suivez la [procédure GitHub Actions pour OVH](procedure_cicd_ovhcloud.md). Le contenu de `www` va à la racine du site. Le dossier `darts-private` doit rester à côté de cette racine et hors de toute zone publique.
 3. Ouvrez l’URL HTTPS et créez une partie. Saisissez un lancer, rechargez et vérifiez que le score est restauré.
 4. Lors d’une mise à jour, publiez les fichiers ensemble. Si l’hébergeur permet de configurer le cache, faites revalider le HTML et les fichiers JavaScript qui conservent le même nom.
 
-Le site fonctionne à la racine ou dans un sous-dossier grâce aux chemins d’assets relatifs et à la navigation par fragments. Si le site est dans un sous-dossier, ouvrez l’URL avec une barre oblique finale. L’hébergement doit servir les fichiers `.js` avec un type MIME JavaScript.
+Le site de la bêta utilise la racine du domaine. L’hébergement doit servir les fichiers `.js` avec un type MIME JavaScript.
 
 ## Caméra dans le navigateur
 
@@ -46,7 +46,7 @@ L’import accepte jusqu’à 8 Mo et 10 000 parties par fichier, dans la limite
 
 Consultez les [prérequis OVHcloud mutualisé](prerequis_ovhcloud_mutualise.md) pour choisir l’offre et savoir quels services sont fournis, du serveur web au runner GitHub.
 
-1. Rattachez un domaine ou sous-domaine dédié à Darts Master dans la console OVHcloud. Publiez le contenu exact de `src/web/static` à la racine associée, y compris le fichier caché `.htaccess`. Si le dossier a déjà un `.htaccess`, intégrez les directives au fichier existant.
+1. Rattachez un domaine ou sous-domaine dédié à Darts Master dans la console OVHcloud. Utilisez le workflow de publication du site et de l’API, qui inclut le fichier caché `.htaccess`. Si le dossier a déjà un `.htaccess`, intégrez les directives au fichier existant.
 2. Activez le certificat SSL et la redirection vers HTTPS. Le fichier fourni configure les en-têtes de sécurité et le type WebAssembly. [HTTPS sur OVHcloud](https://docs.ovhcloud.com/fr/guides/web-cloud/web-hosting/ssl-activate-https-website), [En-têtes Apache](https://httpd.apache.org/docs/current/fr/mod/mod_headers.html)
 3. Vérifiez le site déployé en remplaçant `darts.example.com` par votre adresse.
 

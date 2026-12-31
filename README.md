@@ -18,7 +18,7 @@ Pendant la partie, **Annonce vocale** active la lecture de chaque volée dans la
 
 Pour lancer un aperçu depuis la racine du projet, exécutez `python -m http.server 8000 --bind 127.0.0.1 --directory src/web/static`, puis ouvrez [Darts Master](http://127.0.0.1:8000/).
 
-Pour publier le site, déposez le contenu de `src/web/static` sur un hébergement statique. Darts Master fonctionne sans build, compte, serveur applicatif ni base de données. [Déploiement sur OVHcloud mutualisé](docs/procedure_hosting.md#publier-sur-lhébergement-mutualisé-ovhcloud) · [Déploiement sur un VPS OVHcloud](docs/procedure_vps_ovhcloud.md)
+La bêta privée utilise PHP et MySQL sur le même domaine que le site. Le [workflow GitHub Actions pour OVHcloud](docs/procedure_cicd_ovhcloud.md) publie l’interface, l’API et ses dépendances privées en SFTP. · [Déploiement sur un VPS OVHcloud](docs/procedure_vps_ovhcloud.md)
 
 Le mode **Caméra** est facultatif et fonctionne sur le site HTTPS ou sur localhost. Les modèles DeepDarts D1 et D2 repèrent les pointes et les marques de calibration sur la cible directement dans le navigateur. Les scores sont inscrits automatiquement. La [procédure de déploiement](docs/procedure_hosting.md#caméra-dans-le-navigateur) décrit son utilisation.
 

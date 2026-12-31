@@ -1,9 +1,10 @@
+import { hint, initPasswords, state, validPassword } from "./account-link.js";
+export { validPassword };
 import { accountRequest, failureText, notifySessionChange } from "./welcome.js";
 
 const $ = id => document.getElementById(id);
 const countries = "AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW".split(" ");
 const nicknameHelp = "3 à 20 caractères";
-const passwordHelp = "15 à 128 caractères";
 
 // null hors inscription, chaîne vide si le lien est absent ou mal formé.
 export function takeInvitation(location, history) {
@@ -18,10 +19,6 @@ export function cleanNickname(value) {
   return /^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]{3,20}$/u.test(name) && /[\p{L}\p{N}\p{S}\p{P}]/u.test(name) ? name : "";
 }
 
-export function validPassword(value) {
-  return /^[^\x00]{15,128}$/u.test(value);
-}
-
 export function register(token, { nickname, password, confirmation, country, avatar }) {
   return accountRequest("registration.php", {
     action: "register", token, nickname: cleanNickname(nickname), password,
@@ -29,7 +26,7 @@ export function register(token, { nickname, password, confirmation, country, ava
   });
 }
 
-function fillCountries(select) {
+export function fillCountries(select) {
   if (select.options.length > 1) return;
   const names = new Intl.DisplayNames(["fr"], { type: "region" });
   const collator = new Intl.Collator("fr");
@@ -37,14 +34,8 @@ function fillCountries(select) {
   select.append(...options.sort((a, b) => collator.compare(a.text, b.text)));
 }
 
-function hint(input, message, state = "") {
-  const help = $(input.getAttribute("aria-describedby"));
-  help.textContent = message;
-  help.dataset.state = state;
-  input.setAttribute("aria-invalid", String(state === "bad"));
-}
-
-function initPhoto() {
+export function initPhoto(prefix = "", onChange = () => {}) {
+  const $ = id => document.getElementById(prefix + id);
   const file = $("signup-file");
   const canvas = $("signup-preview");
   const status = $("photo-status");
@@ -60,10 +51,14 @@ function initPhoto() {
     status.textContent = message || initial;
     status.dataset.state = message ? "bad" : "";
     $("signup-submit").disabled = false;
+    onChange(message ? "invalid" : "clear");
   }
 
   $("choose-photo").addEventListener("click", () => file.click());
-  $("remove-photo").addEventListener("click", () => clear());
+  $("remove-photo").addEventListener("click", () => {
+    clear();
+    onChange("remove");
+  });
   file.addEventListener("change", async () => {
     const image = file.files[0];
     if (!image) return clear();
@@ -99,6 +94,7 @@ function initPhoto() {
       status.textContent = initial;
       status.dataset.state = "";
       $("signup-submit").disabled = false;
+      onChange("replace");
     } catch {
       if (image === file.files[0]) clear("Image illisible. Choisissez un autre fichier.");
     }
@@ -109,14 +105,13 @@ function initPhoto() {
 export function initRegistration(showAccount) {
   const form = $("signup-form");
   const title = $("registration-title");
-  const action = $("signup-action");
   const nickname = $("signup-nickname");
   const country = $("signup-country");
   const password = $("signup-password");
   const confirmation = $("signup-confirm");
   const error = $("signup-error");
   const photo = initPhoto();
-  const toggles = form.querySelectorAll(".signup-secret button");
+  const passwords = initPasswords(form, password, confirmation);
   let token, timer, revision = 0, check = 0;
 
   function reset() {
@@ -131,22 +126,7 @@ export function initRegistration(showAccount) {
     $("signup-email").textContent = "";
     photo.clear();
     hint(nickname, nicknameHelp);
-    hint(password, passwordHelp);
-    hint(confirmation, "");
-    for (const button of toggles) {
-      $(button.getAttribute("aria-controls")).type = "password";
-      button.setAttribute("aria-pressed", "false");
-    }
-  }
-
-  function state(heading, description = "", label = "", callback = null) {
-    title.textContent = heading;
-    $("signup-state").hidden = false;
-    $("signup-description").textContent = description;
-    action.hidden = !label;
-    action.textContent = label;
-    action.onclick = callback;
-    title.focus();
+    passwords.clear();
   }
 
   function home() {
@@ -208,26 +188,6 @@ export function initRegistration(showAccount) {
     }, 450);
   });
 
-  function validatePasswords() {
-    const valid = validPassword(password.value);
-    const matches = confirmation.value === password.value;
-    hint(password, passwordHelp, valid ? "ok" : password.value ? "bad" : "");
-    if (!confirmation.value) hint(confirmation, "");
-    else if (matches) hint(confirmation, "Mots de passe identiques", "ok");
-    else hint(confirmation, "Mots de passe différents", "bad");
-    return valid && matches;
-  }
-  password.addEventListener("input", validatePasswords);
-  confirmation.addEventListener("input", validatePasswords);
-  for (const button of toggles) {
-    button.addEventListener("click", () => {
-      const input = $(button.getAttribute("aria-controls"));
-      const visible = input.type === "password";
-      input.type = visible ? "text" : "password";
-      button.setAttribute("aria-pressed", String(visible));
-    });
-  }
-
   async function welcome(user, current) {
     // Une création confirmée ne doit jamais être soumise une seconde fois.
     const session = await accountRequest("session.php").catch(() => null);
@@ -252,7 +212,7 @@ export function initRegistration(showAccount) {
       return nickname.focus();
     }
     if (nickname.getAttribute("aria-invalid") === "true") return nickname.focus();
-    if (!validatePasswords()) return (validPassword(password.value) ? confirmation : password).focus();
+    if (!passwords.validate()) return (validPassword(password.value) ? confirmation : password).focus();
     clearTimeout(timer);
     check++;
     const current = revision;
@@ -296,18 +256,11 @@ export function initRegistration(showAccount) {
 
   function open(value) {
     reset();
-    document.documentElement.setAttribute("data-registration", "");
-    $("signup-back").hidden = false;
     token = value;
     if (token) inspect();
     else state("Rouvrez votre invitation", "Cliquez sur le lien complet reçu par e-mail pour reprendre votre inscription.",
       "Retour à l’accueil", home);
   }
 
-  function close() {
-    reset();
-    document.documentElement.removeAttribute("data-registration");
-    $("signup-back").hidden = $("registration-view").hidden = true;
-  }
-  return { open, close };
+  return { open, close: reset };
 }

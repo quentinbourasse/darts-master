@@ -35,17 +35,19 @@ jobs:
           python -m pip install --only-binary=:all: -r requirements.txt
           python -B -m pytest -q -p no:cacheprovider
           (cd src/web/static/camera-model && sha256sum -c SHA256SUMS)
-      - name: Préparer le paquet
-        if: github.ref == 'refs/heads/main'
+      - name: Tester l’API PHP avec MySQL et le serveur SMTP simulé
         run: |
+          url="$(python -c 'from scripts.prepare_ovh_smtp import URL; print(URL)')"
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' \
+            --output "$RUNNER_TEMP/phpmailer.zip" "$url"
+          python -B scripts/check_api_session.py --phpmailer-archive "$RUNNER_TEMP/phpmailer.zip"
+      - name: Préparer le site et les deux parties de l’API
+        run: |
+          python -B -m scripts.ovh_release --commit "$GITHUB_SHA" \
+            --archive "$RUNNER_TEMP/phpmailer.zip" --output "$RUNNER_TEMP/release"
           mkdir -p "$RUNNER_TEMP/ovh"
-          for file in index.html .htaccess camera-model/litert_wasm_internal.wasm announcer-en/index.json announcer-en/scores.mp3; do
-            test -s "src/web/static/$file"
-          done
-          printf '{"commit":"%s"}\n' "$GITHUB_SHA" > "$RUNNER_TEMP/ovh/version.json"
-          tar -czf "$RUNNER_TEMP/ovh/darts-master.tar.gz" -C src/web/static . -C "$RUNNER_TEMP/ovh" version.json
           cd "$RUNNER_TEMP/ovh"
-          rm version.json
+          tar -czf darts-master.tar.gz -C "$RUNNER_TEMP/release" www darts-private
           sha256sum darts-master.tar.gz > SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: github.ref == 'refs/heads/main'
@@ -98,9 +100,9 @@ jobs:
           OVH_SFTP_PASSWORD: ${{ secrets.OVH_SFTP_PASSWORD }}
           OVH_SFTP_KNOWN_HOSTS: ${{ vars.OVH_SFTP_KNOWN_HOSTS }}
           OVH_REMOTE_DIR: ${{ vars.OVH_REMOTE_DIR }}
-        run: python scripts/deploy_ovh.py "$RUNNER_TEMP/ovh/site" "$OVH_OPERATION"
+        run: python -m scripts.deploy_ovh "$RUNNER_TEMP/ovh/site" "$OVH_OPERATION"
       - name: Contrôler le site publié
         if: env.OVH_OPERATION == 'publish'
         env:
           OVH_SITE_URL: ${{ vars.OVH_SITE_URL }}
-        run: python scripts/deploy_ovh.py verify "$OVH_SITE_URL" "$GITHUB_SHA"
+        run: python -m scripts.deploy_ovh verify "$OVH_SITE_URL" "$GITHUB_SHA"

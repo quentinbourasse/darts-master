@@ -23,6 +23,8 @@ def prepare(directory: Path, archive: Path | None) -> None:
         "src/api/public/guest-trial.php": "www/api/guest-trial.php",
         "src/api/GuestTrial.php": "darts-private/api/GuestTrial.php",
         "src/api/public/auth.php": "www/api/auth.php",
+        "src/api/public/profile.php": "www/api/profile.php",
+        "src/api/Profile.php": "darts-private/api/Profile.php",
         "src/api/public/password-reset.php": "www/api/password-reset.php",
         "src/api/Password.php": "darts-private/api/Password.php",
         "src/api/PasswordReset.php": "darts-private/api/PasswordReset.php",
@@ -44,6 +46,7 @@ def prepare(directory: Path, archive: Path | None) -> None:
         "tests/api_guest_trial.php": "api_guest_trial.php",
         "tests/api_http.php": "api_http.php",
         "tests/api_auth.php": "api_auth.php",
+        "tests/api_profile.php": "api_profile.php",
         "tests/api_invitation_requests.php": "api_invitation_requests.php",
     }.items():
         (directory / target).parent.mkdir(parents=True, exist_ok=True)
@@ -123,6 +126,7 @@ def main() -> None:
                     php api_password_reset.php
                 fi
                 php api_auth.php
+                php api_profile.php
                 php api_guest_trial.php
                 """,
             )

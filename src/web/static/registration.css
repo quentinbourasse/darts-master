@@ -22,11 +22,12 @@
 .signup-cover em { color:var(--lime); font-style:normal; }
 .signup-panel { align-self:center; min-width:0; padding:clamp(28px,3.55vw,52px); }
 .signup-panel svg { fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; flex:none; }
-#signup-badge { display:flex; align-items:center; gap:7px; color:var(--lime); font-size:.75rem; font-weight:800; letter-spacing:.12em; text-transform:uppercase; margin-bottom:13px; }
+:is(#signup-badge, #reset-badge) { display:flex; align-items:center; gap:7px; color:var(--lime); font-size:.75rem; font-weight:800; letter-spacing:.12em; text-transform:uppercase; margin-bottom:13px; }
 #registration-title { font:normal clamp(2.6rem,4vw,3.55rem)/1 BarlowMatch,Impact,sans-serif; overflow-wrap:anywhere; text-transform:uppercase; }
 #signup-description { color:#d5d7dc; margin-top:16px; max-width:42ch; line-height:1.55; }
 #signup-action { min-height:48px; margin-top:24px; }
-#signup-form { display:grid; gap:21px; margin-top:12px; }
+:is(#signup-form, #reset-form) { display:grid; gap:21px; margin-top:12px; }
+#reset-form { margin-top:26px; }
 .signup-address { display:flex; align-items:center; gap:7px; font-size:.95rem; color:#c9cbd1; }
 .signup-address strong { font-weight:500; overflow-wrap:anywhere; }
 .signup-photo { display:flex; align-items:center; gap:18px; padding-block:20px; border-block:1px solid var(--border); }
@@ -35,24 +36,24 @@
 #choose-photo { padding:8px 13px; min-height:38px; font-size:.86rem; border-color:#494c55; }
 #remove-photo { border:none; background:none; color:var(--muted); padding:10px; text-decoration:underline; font-size:.84rem; }
 .signup-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; align-items:start; }
-#signup-form label { display:block; font-size:.89rem; color:var(--text); }
-#signup-form input, #signup-form select {
+:is(#signup-form, #reset-form) label { display:block; font-size:.89rem; color:var(--text); }
+:is(#signup-form, #reset-form) input, :is(#signup-form, #reset-form) select {
   font:400 1rem/1.35 "Segoe UI",system-ui,sans-serif; background:#111216; border-color:#40434b;
   min-width:0; height:46px; margin-top:8px; padding:10px 12px;
 }
-#signup-form input[aria-invalid=true] { border-color:#ff998b; }
-#signup-form input::placeholder { color:#8d919b; }
-#signup-form small, .signup-help { font-size:.81rem; font-weight:400; color:var(--muted); }
+:is(#signup-form, #reset-form) input[aria-invalid=true] { border-color:#ff998b; }
+:is(#signup-form, #reset-form) input::placeholder { color:#8d919b; }
+:is(#signup-form, #reset-form) small, .signup-help { font-size:.81rem; font-weight:400; color:var(--muted); }
 .signup-help { display:block; margin-top:7px; line-height:1.4; }
 .signup-help[data-state="ok"] { color:var(--lime); }
 .signup-help[data-state="bad"] { color:#ffac9e; }
 .signup-secret { position:relative; }
-#signup-form .signup-secret input { padding-right:46px; }
+:is(#signup-form, #reset-form) .signup-secret input { padding-right:46px; }
 .signup-secret button { position:absolute; display:grid; place-items:center; width:44px; height:44px; right:1px; bottom:1px; border:none; background:transparent; color:var(--muted); }
 .signup-secret button:hover, .signup-secret button[aria-pressed=true] { color:var(--lime); }
-#signup-submit { min-height:51px; font-size:1rem; }
-#signup-submit span { font-size:1.3rem; }
-#signup-error { margin:0; }
+:is(#signup-submit, #reset-submit) { min-height:51px; font-size:1rem; }
+:is(#signup-submit, #reset-submit) span { font-size:1.3rem; }
+:is(#signup-error, #reset-error) { margin:0; }
 .signup-privacy { text-align:center; font-size:.86rem; color:var(--muted); margin-top:-9px; }
 @media (max-width:980px) {
   #registration-view { grid-template-columns:minmax(0,1fr) minmax(490px,1.65fr); }
@@ -72,9 +73,9 @@
   .signup-cover .hero-kicker { font-size:.65rem; }
   .signup-cover .hero-kicker span { width:24px; }
   .signup-panel { padding:22px 18px; }
-  #signup-form { gap:16px; }
+  :is(#signup-form, #reset-form) { gap:16px; }
   #registration-title { font-size:clamp(2rem,8.35vw,2.7rem); }
-  #signup-badge { font-size:.65rem; margin-bottom:10px; }
+  :is(#signup-badge, #reset-badge) { font-size:.65rem; margin-bottom:10px; }
   .signup-pair { grid-template-columns:1fr; gap:16px; }
   .signup-photo { gap:12px; padding-block:15px; }
   .signup-avatar { width:60px; height:60px; }

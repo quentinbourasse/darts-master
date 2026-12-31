@@ -1,0 +1,76 @@
+#member-actions, #account-menu, #member-actions button, .me-switch button, .me-actions, .me-heading {
+  display:flex; align-items:center; gap:10px;
+}
+#member-actions { justify-self:end; min-width:0; max-width:100%; gap:5px; }
+#member-actions svg, #personal-view svg { fill:none; stroke:currentColor; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+#account-menu, #member-actions button { padding:0 12px; min-height:44px; border-radius:10px; font-size:.93rem; font-weight:650; }
+#account-menu { min-width:0; color:var(--text); background:var(--panel); border:1px solid var(--border); }
+#account-menu svg, #account-menu:hover, #account-menu[aria-current], #member-actions button:hover { color:var(--lime); }
+#account-name { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+#member-actions button { border:0; color:var(--muted); background:none; }
+#personal-view { width:min(990px,100%); margin:clamp(28px,6vh,70px) auto 48px; }
+.me-heading { justify-content:space-between; margin-bottom:26px; }
+#personal-title, #me-name, #me-initial { font:normal clamp(3rem,5vw,4.35rem)/1 BarlowMatch,Impact,sans-serif; text-transform:uppercase; }
+#me-state, .me-card, .me-panel { border:1px solid var(--border); border-radius:18px; background:var(--panel); overflow:hidden; }
+#me-state { padding:36px; line-height:1.5; }
+#me-retry { margin-top:20px; }
+#me-content { display:grid; grid-template-columns:minmax(0, .8fr) minmax(0,1.45fr); gap:24px; }
+.me-card { text-align:center; padding-bottom:30px; }
+.me-banner { height:155px; background:linear-gradient(0deg,#10111499,transparent 55%),url("./hero.jpg") 86% 44% / 155% auto no-repeat; }
+.me-avatar { display:grid; place-items:center; isolation:isolate; position:relative; margin:-65px auto 23px;
+  width:126px; height:126px; border-radius:50%; background:#303329; color:var(--lime); border:3px solid var(--lime);
+  box-shadow:0 0 0 6px var(--panel); overflow:hidden; }
+.me-avatar canvas { position:absolute; inset:0; width:100%; height:100%; background:#191b20; }
+#me-name { font-size:clamp(2rem,3vw,2.7rem); overflow-wrap:anywhere; margin-inline:16px; }
+#me-since { color:var(--muted); margin:9px 16px 0; font-size:.9rem; }
+#me-photo { margin:27px 22px 0; padding-top:24px; border-top:1px solid var(--border); }
+#me-choose-photo { min-height:42px; font-size:.9rem; padding:8px 13px; }
+#me-remove-photo { color:var(--muted); text-decoration:underline; padding:10px; font-size:.87rem; background:transparent; border:none; }
+.me-panel { padding:0 clamp(22px,3vw,40px) 34px; }
+.me-switch { display:flex; gap:32px; border-bottom:1px solid var(--border); margin-bottom:28px; }
+.me-switch button { background:none; color:var(--muted); padding:22px 0 20px; border:0; border-bottom:3px solid transparent; font-weight:650; }
+.me-switch button[aria-pressed=true] { border-color:var(--lime); color:var(--lime); }
+.me-switch button:hover { color:var(--text); }
+.me-panel form { display:grid; gap:21px; }
+.me-panel label { display:block; font-size:.94rem; color:var(--text); }
+.me-panel input, .me-panel select { background:#111216; border-color:#40434b; height:46px; margin-top:8px; padding:10px 12px; }
+.me-panel small, .me-panel input:disabled, #me-email { font-weight:400; color:var(--muted); }
+.me-address { position:relative; }
+.me-address svg { position:absolute; right:14px; bottom:13px; color:var(--muted); }
+#me-email, #me-security input { padding-right:46px; }
+.me-panel input[aria-invalid=true] { border-color:#ff998b; }
+.me-actions { flex-wrap:wrap; padding-top:7px; }
+.me-panel .button { min-height:48px; font-size:.96rem; }
+#me-feedback { margin-top:20px; line-height:1.5; color:#ffac9e; }
+#me-feedback[data-success=true] { color:var(--lime); }
+@media (min-width:681px) and (max-width:980px) {
+  [data-access="member"] .header-inner { grid-template-columns:auto minmax(0,1fr); gap:0 12px; padding-top:10px; }
+  [data-access="member"] .navigation { grid-row:2; grid-column:1/-1; justify-content:center; }
+}
+@media (max-width:780px) {
+  #personal-view { max-width:580px; margin:22px auto 36px; }
+  #me-content { grid-template-columns:minmax(0,1fr); gap:16px; }
+  .me-heading { margin-bottom:16px; }
+  #personal-title { font-size:clamp(2rem,9vw,3rem); }
+  .me-card { display:grid; grid-template-columns:76px minmax(0,1fr); gap:4px 16px; text-align:left; padding:20px; position:relative; isolation:isolate; }
+  .me-banner { position:absolute; inset:0; height:100%; background-size:cover; background-position:80% center; z-index:-1; }
+  .me-banner::before { content:""; position:absolute; inset:0; background:linear-gradient(95deg,var(--panel) 25%,#191b20ef 55%,#191b208a); }
+  .me-avatar { margin:0; grid-row:1/3; width:76px; height:76px; border-width:2px; box-shadow:none; }
+  #me-name, #me-since { margin:0; }
+  #me-name { align-self:end; }
+  #me-since { font-size:.83rem; }
+  #me-photo { grid-column:1/-1; border:none; margin:10px 0 0; padding:0; }
+  .me-panel { padding:0 18px 22px; }
+  .me-switch { gap:22px; margin-bottom:20px; }
+  .me-switch button { padding:16px 0; font-size:.92rem; gap:6px; }
+  .me-panel form { gap:17px; }
+  .me-actions .button { flex:auto; }
+}
+@media (max-width:530px) {
+  #account-name { display:none; }
+  #member-actions { gap:0; }
+  #account-menu, #member-actions button { padding-inline:10px; }
+  .me-heading a { font-size:.78rem; }
+  .me-switch { justify-content:space-around; gap:6px; }
+  .me-card { padding:16px; }
+}

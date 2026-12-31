@@ -42,6 +42,10 @@ export async function readAccess() {
   return { kind: "guest", trial };
 }
 
+export function retryDelay(error) {
+  return error.code === "rate_limited" && error.retryAfter > 0 ? error.retryAfter * 1000 : 0;
+}
+
 export function failureText(error) {
   if (error.code === "rate_limited" && error.retryAfter > 0) {
     return "Trop de tentatives. Réessayez dans " + Math.ceil(error.retryAfter / 60) + " min.";
@@ -78,6 +82,10 @@ export function showWelcome(trial, saved) {
 }
 
 const dialogs = {
+  changed: ["Mot de passe modifié", "Toutes les sessions de ce compte ont été fermées. Reconnectez-vous avec votre nouveau mot de passe.", "Se connecter"],
+  expired: ["Session expirée", "Reconnectez-vous pour accéder à votre espace personnel.", "Se connecter"],
+  forgot: ["Mot de passe oublié ?", "Saisissez l’adresse e-mail de votre compte pour recevoir un lien de réinitialisation.", "Recevoir le lien", "Retour à la connexion"],
+  requested: ["Demande reçue", "Si un compte correspond à cette adresse, vous recevrez un lien valable 30 minutes. Pensez à vérifier vos courriers indésirables.", "Retour à la connexion"],
   login: ["Se connecter", "Retrouvez tous les modes de jeu avec votre compte Darts Master.", "Se connecter", "Demander une invitation"],
   invite: ["Demander une invitation", "La bêta est privée. Si votre demande est acceptée, vous recevrez un lien par e-mail pour créer votre compte.", "Envoyer ma demande", "Déjà un compte ? Se connecter"],
   sent: ["Demande reçue", "Merci ! Si votre demande est acceptée, vous recevrez votre invitation par e-mail.", "Fermer"],
@@ -92,6 +100,9 @@ export function initWelcome({ abandon, onDialogChange }) {
   const toggle = $("show-password");
   const submit = $("access-submit");
   const other = $("access-switch");
+  const forgot = $("forgot-password");
+  let retryTimer;
+  let retryAt = 0;
   const error = $("access-error");
   let action;
   let busy = false;
@@ -102,28 +113,44 @@ export function initWelcome({ abandon, onDialogChange }) {
     toggle.setAttribute("aria-pressed", String(visible));
   }
 
-  function open(next) {
+  function open(next, email = "") {
     action = next;
     form.reset();
     setVisible(false);
     error.hidden = true;
+    clearTimeout(retryTimer);
+    submit.disabled = false;
+    if (next === "forgot" && retryAt > Date.now()) waitForRetry();
     const [title, description, label, link] = dialogs[next];
     $("access-title").textContent = title;
     $("access-description").textContent = description;
     submit.textContent = label;
     other.hidden = !link;
     other.textContent = link || "";
-    const fields = { first: next === "invite", email: ["invite", "login"].includes(next),
+    forgot.hidden = next !== "login";
+    const fields = { first: next === "invite", email: ["invite", "login", "forgot"].includes(next),
       password: next === "login", message: next === "invite" };
     for (const [field, enabled] of Object.entries(fields)) {
       $(field + "-field").hidden = !enabled;
       $("access-" + field).disabled = !enabled;
     }
     $("access-email").autocomplete = next === "login" ? "username" : "email";
+    $("access-email").value = email;
     if (!dialog.open) dialog.showModal();
     dialog.scrollTop = 0;
-    (next === "login" ? $("access-email") : next === "invite" ? $("access-first") : $("access-title")).focus();
+    (next === "invite" ? $("access-first") : fields.email ? $("access-email") : $("access-title")).focus();
     onDialogChange();
+  }
+
+  function waitForRetry() {
+    const remaining = retryAt - Date.now();
+    submit.disabled = true;
+    error.textContent = failureText({ code: "rate_limited", retryAfter: remaining / 1000 });
+    error.hidden = false;
+    retryTimer = setTimeout(() => {
+      submit.disabled = false;
+      error.hidden = true;
+    }, remaining);
   }
 
   function reloadHome() {
@@ -141,17 +168,20 @@ export function initWelcome({ abandon, onDialogChange }) {
     onDialogChange();
   });
   toggle.addEventListener("click", () => setVisible(password.type === "password"));
+  forgot.addEventListener("click", () => open("forgot", $("access-email").value));
   other.addEventListener("click", () => {
-    if (action === "login" || action === "invite") open(action === "login" ? "invite" : "login");
+    if (action === "forgot") open("login", $("access-email").value);
+    else if (action === "login" || action === "invite") open(action === "login" ? "invite" : "login");
     else dialog.close();
   });
   dialog.addEventListener("cancel", event => { if (busy) event.preventDefault(); });
   form.addEventListener("submit", async event => {
     event.preventDefault();
-    if (busy) return;
+    if (busy || submit.disabled) return;
     if (action === "sent") return dialog.close();
+    if (["requested", "changed", "expired"].includes(action)) return open("login");
     busy = true;
-    submit.disabled = other.disabled = dialog.querySelector("[data-close]").disabled = true;
+    submit.disabled = other.disabled = forgot.disabled = dialog.querySelector("[data-close]").disabled = true;
     form.setAttribute("aria-busy", "true");
     error.hidden = true;
     const email = $("access-email").value.trim();
@@ -159,6 +189,10 @@ export function initWelcome({ abandon, onDialogChange }) {
       if (action === "abandon") {
         await abandon();
         dialog.close();
+      } else if (action === "forgot") {
+        const result = await accountRequest("password-reset.php", { action: "request", email });
+        if (result.status !== "received") throw new Error("Demande non confirmée");
+        open("requested");
       } else if (action === "invite") {
         const first = $("access-first").value.trim();
         if (!/\p{L}/u.test(first)) {
@@ -184,10 +218,12 @@ export function initWelcome({ abandon, onDialogChange }) {
     } catch (reason) {
       error.textContent = failureText(reason);
       error.hidden = false;
+      if (action === "forgot" && retryDelay(reason)) retryAt = Date.now() + retryDelay(reason);
     } finally {
       busy = false;
-      submit.disabled = other.disabled = dialog.querySelector("[data-close]").disabled = false;
+      submit.disabled = other.disabled = forgot.disabled = dialog.querySelector("[data-close]").disabled = false;
       form.removeAttribute("aria-busy");
+      if (action === "forgot" && retryAt > Date.now()) waitForRetry();
     }
   });
   return open;
