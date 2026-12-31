@@ -22,7 +22,7 @@ FILES = {
 }
 
 
-def prepare(archive: Path, output: Path) -> None:
+def install_library(archive: Path, private: Path) -> None:
     files = {}
     with zipfile.ZipFile(archive) as source:
         for name, digest in FILES.items():
@@ -31,11 +31,18 @@ def prepare(archive: Path, output: Path) -> None:
                 raise ValueError(f"Empreinte PHPMailer incorrecte pour {name}")
             files[Path(name).name] = data
 
-    output.mkdir(mode=0o777 if os.name == "nt" else 0o700, parents=True, exist_ok=False)
-    private = output / "darts-private" / "smtp-test"
     private.mkdir(parents=True)
     for name, data in files.items():
         (private / name).write_bytes(data)
+
+
+def prepare(archive: Path, output: Path, library_only: bool = False) -> None:
+    output.mkdir(mode=0o777 if os.name == "nt" else 0o700, parents=True, exist_ok=False)
+    if library_only:
+        install_library(archive, output / "darts-private" / "PHPMailer")
+        return
+    private = output / "darts-private" / "smtp-test"
+    install_library(archive, private)
     token = secrets.token_hex(32)
     (private / "ticket.sha256").write_bytes(hashlib.sha256(token.encode()).hexdigest().encode())
     public = output / "www"
@@ -60,14 +67,15 @@ Gardez ce fichier sur votre ordinateur.</p>
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--archive", type=Path, help="Archive GitHub PHPMailer déjà téléchargée")
+    parser.add_argument("--library-only", action="store_true", help="Préparer seulement la bibliothèque privée de l'API")
     parser.add_argument("--output", type=Path, required=True, help="Nouveau dossier privé hors dépôt")
     args = parser.parse_args()
     if args.output.resolve().is_relative_to(Path(__file__).resolve().parents[1]):
         parser.error("Choisissez un emplacement hors du dépôt pour le formulaire privé.")
     if args.archive:
-        prepare(args.archive, args.output)
+        prepare(args.archive, args.output, args.library_only)
     else:
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "phpmailer.zip"
             urllib.request.urlretrieve(URL, path)
-            prepare(path, args.output)
+            prepare(path, args.output, args.library_only)

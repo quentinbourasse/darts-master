@@ -15,6 +15,9 @@ import { MORPION_GRID, VARIANT_MODES, variantOptions } from "./variants.js";
 import { createAnnouncer, visitAnnouncement, scoreForCall } from "./announcer.js";
 import { botDart } from "./bot.js";
 import { BOT_LEVELS, BOT_NAME, MATCH_LIMIT, supportsBot, supportsSets, undoActions } from "./match.js";
+import { abandonGuestTrial, finishGuestTrial, readGuestTrial, resumeGuestTrial, startGuestTrial } from "./guest-trial.js";
+import { failureText, GUEST_KEY, initWelcome, readAccess, showWelcome } from "./welcome.js";
+import { initRegistration, takeInvitation } from "./registration.js";
 
 const $ = (id) => document.getElementById(id);
 const setup = $("setup");
@@ -26,8 +29,8 @@ const announcer = createAnnouncer((message) => {
 const dateFormat = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle: "short" });
 const numberFormat = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 });
 const marksSymbols = ["·", "/", "×", "✓"];
-const routes = { "#partie": "game", "#historique": "history", "#classement": "ranking", "#regles": "rules" };
-const views = ["home", "game", "history", "ranking", "rules"];
+const routes = { "#partie": "game", "#historique": "history", "#classement": "ranking", "#regles": "rules", "#inscription": "registration" };
+const views = ["home", "game", "history", "ranking", "rules", "registration"];
 const staleEdit = "La partie a changé dans un autre onglet. Vérifiez le score avant de continuer.";
 const historyPageSize = 25;
 const configurableRounds = ["free", "superBull", "prisoner"];
@@ -47,6 +50,15 @@ let externalRevision = 0;
 let historyShown = historyPageSize;
 let botTimer;
 let selectedPlayer;
+let profileKey = GUEST_KEY;
+let trial = { status: "loading" };
+let authorizedId = null;
+let starting = false;
+let closing = false;
+let accessRevision = 0;
+const pendingKey = GUEST_KEY + ":pending";
+const isGuest = () => profileKey === GUEST_KEY;
+const hasDemo = () => profile.game && profile.game.id === authorizedId && profile.game.config.mode === "501";
 
 function element(tag, className, content) {
   const node = document.createElement(tag);
@@ -86,7 +98,7 @@ function renderStorage() {
 function syncBeforeEdit() {
   let latest;
   try {
-    latest = localStorage.getItem(STORAGE_KEY);
+    latest = localStorage.getItem(profileKey);
   } catch {
     return true;
   }
@@ -113,7 +125,7 @@ function editProfile(edit) {
     return syncBeforeEdit() ? edit() : false;
   };
   if (!navigator.locks) return apply();
-  return navigator.locks.request(STORAGE_KEY, apply).catch(() => {
+  return navigator.locks.request(profileKey, apply).catch(() => {
     storageStatus = "L’action a échoué. Vérifiez le score avant de réessayer.";
     renderStorage();
     return false;
@@ -123,7 +135,7 @@ function editProfile(edit) {
 function persist(next, nextState, { allowTemporary = true } = {}) {
   try {
     const serialized = JSON.stringify(next);
-    localStorage.setItem(STORAGE_KEY, serialized);
+    localStorage.setItem(profileKey, serialized);
     rawProfile = serialized;
     unsaved = false;
     storageStatus = "";
@@ -141,6 +153,7 @@ function persist(next, nextState, { allowTemporary = true } = {}) {
 function renderRoute(moveFocus = false) {
   const hash = window.location.hash;
   view = Object.hasOwn(routes, hash) ? routes[hash] : "home";
+  if (isGuest() && (["history", "ranking"].includes(view) || (view === "game" && !hasDemo()))) view = "home";
   if (view === "game" && !profile.game) view = "home";
   if (view !== "ranking" && $("player-profile").open) $("player-profile").close();
   for (const name of views) $(name + "-view").hidden = name !== view;
@@ -160,12 +173,13 @@ function renderRoute(moveFocus = false) {
   if (view === "ranking") renderRanking();
   scheduleBot();
 
-  if (hash === "#modes") {
+  if (hash === "#modes" && !isGuest()) {
     $("modes").scrollIntoView();
     if (moveFocus) $("mode-title").focus({ preventScroll: true });
   } else if (moveFocus && hash !== "#main") {
     window.scrollTo(0, 0);
-    $(view === "home" ? "hero-title" : view + "-title").focus({ preventScroll: true });
+    const heading = view === "home" ? (isGuest() ? "welcome-title" : "hero-title") : view + "-title";
+    $(heading).focus({ preventScroll: true });
   }
 }
 
@@ -175,6 +189,7 @@ function navigateToGame() {
 }
 
 function renderHome() {
+  if (isGuest()) return showWelcome(trial, hasDemo());
   const quick = $("quick-start");
   const resumable = profile.game && !gameEnded(state);
   $("quick-start-label").textContent = resumable ? "Reprendre la partie" : "Lancer un match";
@@ -321,7 +336,7 @@ function renderSetupOptions() {
   $("team-third").hidden = teamSize !== 3;
   $("handicap-label").textContent = teamSize ? "Score de départ par équipe" : "Score de départ par joueur";
   const solo = !againstBot && !teamSize && Number($("player-count").value) < 2;
-  const series = supportsSets(mode) && (againstBot || teamSize || Number(count.value) === 2);
+  const series = !isGuest() && supportsSets(mode) && (againstBot || teamSize || Number(count.value) === 2);
   $("match-options").hidden = !series;
   $("match-fields").hidden = !series || !$("match-sets").checked;
   $("sets-to-win").disabled = $("match-fields").hidden;
@@ -354,6 +369,15 @@ function renderSetupOptions() {
 }
 
 function openSetup(mode, config = profile.game?.config, format) {
+  if (isGuest()) {
+    if (mode !== "501" || !["uninitialized", "available"].includes(trial.status)) return;
+    config = null;
+  }
+  $("setup-title").textContent = isGuest() ? "Démo du 501" : "Nouvelle partie";
+  $("setup-mode").parentElement.hidden = isGuest();
+  $("setup-mode").disabled = isGuest();
+  $("handicap").parentElement.hidden = isGuest();
+  $("setup-error").hidden = true;
   setupGame = profile.game;
   setupNames = config?.bot ? [config.names[0]] : config ? [...config.names] : [];
   const savedScores = config?.mode === mode ? config.startingScores ?? [] : [];
@@ -375,7 +399,7 @@ function openSetup(mode, config = profile.game?.config, format) {
   $("clock-ring").value = config?.clockRing ?? "any";
   $("clock-bull").checked = config?.mode === "clock" && config.clockBull !== false;
   $("setup-rounds").value = config?.rounds ?? 10;
-  const replacing = profile.game && profile.game.actions.length > 0 && !gameEnded(state);
+  const replacing = !isGuest() && profile.game && profile.game.actions.length > 0 && !gameEnded(state);
   $("replace-note").hidden = !replacing;
   $("start-game").firstChild.textContent = replacing ? "Remplacer et démarrer " : "Démarrer ";
   renderSetupOptions();
@@ -411,10 +435,10 @@ function isBotTurn() {
 
 function scheduleBot() {
   window.clearTimeout(botTimer);
-  if (view !== "game" || setup.open || document.hidden || !isBotTurn()) return;
+  if (view !== "game" || setup.open || $("account").open || document.hidden || !isBotTurn()) return;
   const game = profile.game;
   botTimer = window.setTimeout(() => {
-    if (view === "game" && !setup.open && !document.hidden && profile.game === game && isBotTurn()) {
+    if (view === "game" && !setup.open && !$("account").open && !document.hidden && profile.game === game && isBotTurn()) {
       record(botDart(game.config, state), game.actions, true);
     }
   }, 620);
@@ -540,7 +564,7 @@ function renderMultiplier() {
 }
 
 function renderEntry(target) {
-  let entry = profile.entry;
+  let entry = isGuest() && profile.entry === "camera" ? "keypad" : profile.entry;
   const automatic = isBotTurn();
   if (entry === "board" && !automatic && !drawBoard($("board"), target)) entry = "keypad";
   $("entry-toggle").hidden = automatic;
@@ -555,7 +579,7 @@ function renderEntry(target) {
     aim.value = "";
     renderAim();
   }
-  $("throw-aim").hidden = automatic || entry === "camera";
+  $("throw-aim").hidden = isGuest() || automatic || entry === "camera";
   const selectingCell = profile.game.config.mode === "morpion" && state.extra.cell === null;
   const useCamera = view === "game" && entry === "camera";
   camera.show(useCamera ? {
@@ -726,17 +750,18 @@ function renderGame() {
   const automatic = isBotTurn();
   const player = state.players[state.current];
   const side = state.teams?.[teamIndex(state.current)] ?? player;
-  $("game-title").textContent = MODES[config.mode].title;
+  $("game-title").textContent = isGuest() ? "501 · Démo" : MODES[config.mode].title;
+  $("abandon-demo").hidden = ended;
   $("game-subtitle").textContent = gameSettings(config);
   $("game-result").hidden = !ended;
-  $("end-stats").hidden = !ended;
+  $("end-stats").hidden = !ended || isGuest();
   $("live-entry").hidden = ended || intermission;
   $("match-interval").hidden = !intermission;
   $("result-variant-board").hidden = true;
   $("result-variant-board").replaceChildren();
   $("pass").hidden = ended || intermission || automatic;
   $("entry-panel").setAttribute("aria-labelledby", ended ? "winner-title" : intermission ? "match-interval-title" : "turn-title");
-  $("undo").disabled = !actions.length;
+  $("undo").disabled = !actions.length || (isGuest() && ended);
   $("voice-controls").hidden = !announcer.supported;
   $("voice-toggle").textContent = profile.voice ? "Voix activée" : "Activer la voix";
   $("voice-toggle").setAttribute("aria-pressed", String(profile.voice));
@@ -758,13 +783,13 @@ function renderGame() {
       : state.teams
       ? teamSummary(config, state.teams[winnerTeam], winnerTeam)
       : summaryLabel(config, state.players[first]);
-    $("end-stats-grid").replaceChildren(...resultStats(config, state.players, state.winners));
+    if (!isGuest()) $("end-stats-grid").replaceChildren(...resultStats(config, state.players, state.winners));
     if (config.mode === "morpion") renderVariantBoard(config, $("result-variant-board"), true);
     return;
   }
 
   if (intermission) {
-    camera.show(view === "game" && profile.entry === "camera" ? {
+    camera.show(!isGuest() && view === "game" && profile.entry === "camera" ? {
       id: profile.game.id, turn: state.journal.length, actions, canScore: false,
     } : null);
     const { winner, setWon, legs, nextStarter } = state.match;
@@ -830,7 +855,7 @@ function record(dart, expectedActions, automated = false) {
 
 function recordCameraDart(dart, actions, isCurrent) {
   return editProfile(() => {
-    if (view !== "game" || profile.entry !== "camera" || profile.game?.actions !== actions || !isCurrent()) return false;
+    if (isGuest() || view !== "game" || profile.entry !== "camera" || profile.game?.actions !== actions || !isCurrent()) return false;
     return recordDart(dart, false, "");
   });
 }
@@ -849,6 +874,7 @@ function showMaximum(language) {
 }
 
 function recordDart(dart, automated, aim) {
+  if (isGuest() && (!hasDemo() || trial.status !== "active")) return false;
   if (!profile.game || gameEnded(state) || state.match?.intermission || isBotTurn() !== automated) return false;
   if (automated && (view !== "game" || setup.open || document.hidden)) return false;
   if (dart && profile.game.config.mode === "morpion" && state.extra.cell === null) {
@@ -860,7 +886,7 @@ function recordDart(dart, automated, aim) {
   const action = automated ? { bot: dart } : dart && validAim(aim) ? { dart, aim } : dart;
   const game = { ...profile.game, actions: [...profile.game.actions, action] };
   const next = evaluateGame(game);
-  persist(saveGame(profile, game, next, Date.now()), next);
+  persist(isGuest() ? { ...profile, game } : saveGame(profile, game, next, Date.now()), next);
   renderRoute();
   const lastTurn = next.journal.at(-1);
   const endedTurn = next.journal.length > turnsBefore;
@@ -880,6 +906,7 @@ function recordDart(dart, automated, aim) {
     }
   }
   if (gameEnded(next)) {
+    if (isGuest()) closeFinishedDemo();
     if (view === "game") $("winner-title").focus();
     return true;
   }
@@ -1250,6 +1277,7 @@ function distinctNames(fields, message) {
 
 $("setup-form").addEventListener("submit", (event) => {
   event.preventDefault();
+  if (starting) return;
   const playerFields = setupFields("player-name");
   const names = distinctNames(playerFields, "Chaque joueur doit avoir un nom distinct pour le classement.");
   if (!names) return;
@@ -1291,12 +1319,13 @@ $("setup-form").addEventListener("submit", (event) => {
   if (startingScores.length) {
     config.startingScores = startingScores.map((input) => input.value === "" ? Number(mode) : input.valueAsNumber);
   }
-  editProfile(() => {
+  editProfile(async () => {
     if (!setup.open || setupGame !== profile.game) return;
     const id = Array.from(crypto.getRandomValues(new Uint32Array(4)), (part) => part.toString(16).padStart(8, "0")).join("");
     const game = createGame(config, id, Date.now());
+    if (isGuest() && !await reserveDemo(game)) return;
     multiplier = 1;
-    persist({ ...profile, game }, evaluateGame(game));
+    if (!isGuest()) persist({ ...profile, game }, evaluateGame(game));
     setup.close();
     navigateToGame();
   });
@@ -1359,6 +1388,7 @@ $("voice-test").addEventListener("click", () => {
   announcer.say(180, language);
 });
 $("undo").addEventListener("click", () => editProfile(() => {
+  if (isGuest() && (!hasDemo() || gameEnded(state))) return;
   if (!profile.game?.actions.length) return;
   hideMaximum();
   announcer.stop();
@@ -1372,13 +1402,128 @@ $("undo").addEventListener("click", () => editProfile(() => {
 }));
 $("entry-toggle").addEventListener("click", (event) => {
   const entry = event.target.dataset.entry;
-  if (!entry) return;
+  if (!entry || (isGuest() && !["board", "keypad"].includes(entry))) return;
   editProfile(() => {
     if (profile.entry === entry || !profile.game) return;
     persist({ ...profile, entry }, state);
     renderGame();
   });
 });
+function loadSavedGame() {
+  try {
+    loadProfile(localStorage.getItem(profileKey));
+    if (isGuest() && trial.status === "active" && profile.game?.id !== trial.game_id) {
+      // Reconstituer la partie si l'onglet a été fermé après la réservation HTTP.
+      const pending = decodeProfile(localStorage.getItem(pendingKey)).profile;
+      if (pending.game?.id === trial.game_id && persist(pending, evaluateGame(pending.game))) {
+        localStorage.removeItem(pendingKey);
+      }
+    }
+  } catch {
+    unsaved = true;
+    storageStatus = "Le navigateur bloque la sauvegarde locale. Autorisez le stockage pour conserver votre partie.";
+  }
+  renderStorage();
+}
+
+async function refreshDemo() {
+  const revision = ++accessRevision;
+  $("try-demo").disabled = true;
+  try {
+    const access = await readAccess();
+    if (revision !== accessRevision) return;
+    profileKey = access.kind === "guest" ? GUEST_KEY : STORAGE_KEY;
+    document.documentElement.dataset.access = access.kind;
+    $("local-status").hidden = access.kind !== "local";
+    $("account-menu").hidden = access.kind !== "member";
+    if (access.user) $("account-menu").textContent = access.user.nickname + " · Déconnexion";
+    trial = access.trial ?? { status: "unavailable" };
+    authorizedId = null;
+    if (!unsaved) loadSavedGame();
+    if (isGuest() && trial.status === "active" && profile.game?.id === trial.game_id) {
+      const saved = profile.game;
+      const resumed = await resumeGuestTrial(saved);
+      if (revision !== accessRevision) return;
+      if (resumed.status !== "active" || saved.id !== resumed.game_id) throw new Error("Reprise non confirmée");
+      authorizedId = saved.id;
+      if (hasDemo() && gameEnded(state)) await closeFinishedDemo();
+    }
+  } catch (reason) {
+    if (revision !== accessRevision) return;
+    trial = reason.code === "trial_finished" ? { status: "finished" }
+      : { status: "error", message: failureText(reason) };
+  }
+  if (revision === accessRevision) renderRoute();
+}
+
+async function reserveDemo(game) {
+  if (starting || game.config.mode !== "501" || game.config.match || game.config.startingScores) return false;
+  starting = true;
+  $("start-game").disabled = setup.querySelector("[data-close]").disabled = true;
+  $("setup-error").hidden = true;
+  try {
+    const current = await readGuestTrial();
+    if (!["uninitialized", "available"].includes(current.status)) {
+      setup.close();
+      await refreshDemo();
+      return false;
+    }
+    // Garder le candidat à part. Une réponse perdue ne doit pas coûter l'essai.
+    const candidate = { ...profile, game, history: [], entry: profile.entry === "board" ? "board" : "keypad" };
+    try {
+      localStorage.setItem(pendingKey, JSON.stringify(candidate));
+    } catch {
+      $("setup-error").textContent = "Autorisez le stockage local avant de démarrer la démo.";
+      $("setup-error").hidden = false;
+      return false;
+    }
+    const result = await startGuestTrial(game);
+    if (result.status !== "active" || result.game_id !== game.id) throw new Error("Démo non confirmée");
+    trial = result;
+    authorizedId = game.id;
+    if (persist(candidate, evaluateGame(game))) localStorage.removeItem(pendingKey);
+    return true;
+  } catch (reason) {
+    $("setup-error").textContent = failureText(reason);
+    $("setup-error").hidden = false;
+    return false;
+  } finally {
+    starting = false;
+    $("start-game").disabled = setup.querySelector("[data-close]").disabled = false;
+  }
+}
+
+async function closeFinishedDemo() {
+  if (closing || !hasDemo() || !gameEnded(state)) return;
+  closing = true;
+  $("retry-finish").hidden = true;
+  $("demo-end-message").textContent = "Enregistrement de la fin de partie…";
+  try {
+    const result = await finishGuestTrial(profile.game);
+    if (result.status !== "finished") throw new Error("Fin non confirmée");
+    trial = result;
+    $("demo-end-message").textContent = "Merci d’avoir essayé le 501 ! Pour rejouer, connectez-vous ou demandez une invitation.";
+  } catch {
+    $("retry-finish").hidden = false;
+    $("demo-end-message").textContent = "Fin de partie non confirmée. Réessayez dès que la connexion est rétablie.";
+    trial.message = $("demo-end-message").textContent;
+  } finally {
+    closing = false;
+    if (view === "home") renderHome();
+  }
+}
+
+async function abandonDemo() {
+  if (!isGuest() || trial.status !== "active") return;
+  const result = await abandonGuestTrial(trial.game_id);
+  if (result.status !== "finished") throw new Error("Abandon non confirmé");
+  trial = result;
+  authorizedId = null;
+  persist({ ...profile, game: null, history: [] }, null);
+  if (location.hash !== "#accueil") location.hash = "accueil";
+  renderRoute(true);
+}
+
 function applyExternalProfile(raw) {
   externalRevision += 1;
   multiplier = 1;
@@ -1392,24 +1537,46 @@ function applyExternalProfile(raw) {
   announce("Partie mise à jour depuis un autre onglet.");
 }
 
-window.addEventListener("hashchange", () => renderRoute(true));
+function enterRoute(initial = false) {
+  const token = takeInvitation(location, history);
+  if (token !== null) {
+    accessRevision++;
+    for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
+    registration.open(token);
+    renderRoute(true);
+  } else if (initial || view === "registration") {
+    if (!initial) registration.close();
+    refreshDemo();
+  } else {
+    renderRoute(true);
+  }
+}
+window.addEventListener("hashchange", () => enterRoute());
 window.addEventListener("storage", (event) => {
-  if ((event.key !== STORAGE_KEY && event.key !== null) || unsaved) return;
-  const latest = localStorage.getItem(STORAGE_KEY);
-  if (latest !== rawProfile) applyExternalProfile(latest);
+  if ((event.key !== profileKey && event.key !== null) || unsaved) return;
+  const latest = localStorage.getItem(profileKey);
+  if (latest === rawProfile) return;
+  applyExternalProfile(latest);
+  if (isGuest() && (!hasDemo() || gameEnded(state))) refreshDemo();
 });
 
 initModeCatalog();
 initKeypad();
 for (const [aim, label] of Object.entries(AIM_OPTIONS)) $("aim-choice").append(new Option(label, aim));
-try {
-  loadProfile(localStorage.getItem(STORAGE_KEY));
-} catch {
-  unsaved = true;
-  storageStatus = "Le navigateur bloque le stockage local. Vous pouvez jouer tant que la page reste ouverte.";
-}
-renderStorage();
-renderRoute();
+const showAccount = initWelcome({ abandon: abandonDemo, onDialogChange: scheduleBot });
+const registration = initRegistration(showAccount);
+setup.addEventListener("cancel", event => { if (starting) event.preventDefault(); });
+$("try-demo").addEventListener("click", async () => {
+  if (trial.status === "error") return refreshDemo();
+  if (trial.status !== "active") return openSetup("501");
+  if (!hasDemo()) return showAccount("abandon");
+  if (gameEnded(state)) return closeFinishedDemo();
+  $("try-demo").disabled = true;
+  await refreshDemo();
+  if (trial.status === "active" && hasDemo()) navigateToGame();
+});
+$("retry-finish").addEventListener("click", closeFinishedDemo);
+enterRoute(true);
 if (typeof navigator.storage?.persist === "function") {
   $("history-protect").hidden = false;
   navigator.storage.persisted().then((isProtected) => {
