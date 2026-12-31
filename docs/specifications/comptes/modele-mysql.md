@@ -1,6 +1,6 @@
 # Comptes et invitations · Modèle MySQL de la bêta
 
-**Lot 2, étape 2.6.4 · Modèle validé pour la bêta privée.**
+**Lot 2, étape 2.6.5 · Modèle de la bêta privée testé en local.**
 
 La [migration 0002](../../../db/migrations/0002_create_accounts_and_invitations.sql) ajoute sept tables après `0001`. Toutes les dates sont en UTC. Le script ne crée aucun compte, lien ou secret. Il inscrit la version à la fin et conserve la date initiale si on le rejoue. Comme `0001`, il ne corrige pas la structure de tables homonymes préexistantes.
 
@@ -57,13 +57,32 @@ La [migration 0002](../../../db/migrations/0002_create_accounts_and_invitations.
 - Les colonnes de réservation valent 1 ou NULL. Les lignes utilisées ou révoquées libèrent leur place, sauf pour la réservation administrateur. Une ligne expirée reste réservée jusqu’à son renouvellement ou sa révocation. Révoquer les anciens liens de récupération avant insertion du suivant.
 - La suppression d’un compte entraîne celle de son profil, de ses sessions et de ses liens de récupération. Traiter au préalable les invitations et demandes qui le référencent. Les règles de conservation et l’effacement du fichier de photo relèvent de l’API.
 
-## Vérifications prévues avant OVH
+## Rejouer les tests MySQL locaux
 
-- Essayer deux inscriptions simultanées avec le même pseudo en variant la casse, puis avec la même adresse et avec le même lien.
-- Vérifier les demandes en double, le refus, l’invitation directe, l’expiration, la révocation, le renvoi et le cas d’un échec SMTP.
-- Vérifier la création initiale du seul administrateur prévu et le refus d’une élévation de rôle depuis le formulaire.
-- Tester la déconnexion sur un appareil, la réinitialisation sur deux appareils et la suppression d’un compte.
-- Vérifier la reprise après rechargement, deux onglets concurrents, la fin de démo et la conservation des archives existantes.
+Depuis la racine du dépôt, avec Python 3.12 et Docker Desktop en mode conteneurs Linux, exécuter la commande suivante.
+
+```powershell
+python scripts/check_mysql_accounts.py
+```
+
+Le [lanceur](../../../scripts/check_mysql_accounts.py) utilise l’image `mysql:8.4`, téléchargée si nécessaire. Il monte en lecture seule les deux migrations et les [scénarios de test](../../../tests/mysql_accounts.sh). Le conteneur temporaire fonctionne sans réseau, sans port publié et sans identifiants OVH. Une exécution réussie se termine par « Tests MySQL 0002 réussis. »
+
+Les tests simulent les opérations de la future API en SQL sur des données fictives. Ils vérifient l’installation puis la réapplication de la migration, l’invitation initiale, les demandes, le renvoi, l’expiration, la création du profil, la déconnexion, la réinitialisation et la suppression ciblée. Un échec sur le pseudo doit annuler la création du compte et laisser l’invitation disponible.
+
+Pour chaque conflit, deux clients exécutent des écritures concurrentes. Un troisième observe le verrou en attente dans MySQL avant que la première transaction soit validée ou annulée.
+
+| Conflit | Résultat attendu |
+| --- | --- |
+| Deux décisions sur la même demande | Une seule mise à jour |
+| Deux inscriptions avec la même invitation | Un seul compte |
+| Même pseudo avec une casse différente | Une inscription réussie et une invitation réutilisable |
+| Même adresse avec une casse différente | Un seul compte |
+| Révocation engagée avant l’inscription | Inscription refusée |
+| Deux utilisations du même lien de récupération | Une seule consommation |
+| Deux démos sur le même navigateur | Une seule réservation |
+| Première réservation de démo annulée | La seconde transaction peut aboutir |
+
+Les autorisations PHP, le refus d’un rôle administrateur fourni par le navigateur, les erreurs SMTP réelles, les cookies, la reprise après rechargement et la préservation des archives restent à vérifier avec l’API et l’interface.
 
 ## Écarts avec les spécifications initiales
 
