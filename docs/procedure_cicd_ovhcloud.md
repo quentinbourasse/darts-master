@@ -2,7 +2,7 @@
 
 **Choix recommandé** · GitHub Actions exécute les tests, prépare une archive de `src/web/static`, puis publie les fichiers sur OVHcloud en **SFTP**. Le runner GitHub exécute Node.js et Python pour les tests. L’hébergement OVH sert le site en HTTPS. Les offres Starter et Perso permettent d’activer le transfert SFTP via la console, sans accès au terminal SSH. [Activer le SFTP chez OVHcloud](https://docs.ovhcloud.com/fr/guides/web-cloud/web-hosting/enable-sftp)
 
-Commence par un lancement manuel depuis GitHub Actions. Une fois la publication et le retour arrière testés, active le déploiement après chaque modification de `main` dont les tests passent. Dans cette procédure, `main` désigne la branche de production. Adapte le nom si le dépôt en utilise un autre.
+Commence par un lancement manuel depuis GitHub Actions. Après une première publication manuelle réussie, tu peux activer le déploiement après chaque modification de `main` dont les tests passent. La procédure de retour arrière figure ci-dessous. Dans cette procédure, `main` désigne la branche de production. Adapte le nom si le dépôt en utilise un autre.
 
 OVHcloud propose aussi une intégration Git avec webhook. Elle met à jour le site à la réception d’un événement du dépôt et demande un dossier racine vide pour l’association initiale. Garde un seul mécanisme de publication sur le dossier de production. Ici, GitHub Actions contrôle quelle version testée est envoyée et permet de publier uniquement le dossier web. [Intégration Git d’OVHcloud](https://docs.ovhcloud.com/fr/guides/web-cloud/web-hosting/git-integration-webhosting)
 
@@ -68,7 +68,7 @@ Prévois un script de transfert versionné, par exemple `scripts/deploy_ovh.py`,
 
 ## 4. Tester, activer et restaurer
 
-Le [workflow OVH](../.github/workflows/ovh.yml) utilise `main` comme branche de production. Il publie uniquement depuis un lancement manuel. Le mode `probe` est sélectionné par défaut et le passage en automatique reste à mettre en place après la recette.
+Le [workflow OVH](../.github/workflows/ovh.yml) utilise `main` comme branche de production. Le mode manuel `probe` est sélectionné par défaut. Un push sur `main` lance une publication si la variable de dépôt `OVH_AUTO_DEPLOY` vaut `true` et que les tests passent.
 
 1. Sauvegarde le contenu du dossier public OVH depuis ton client SFTP, y compris le `.htaccess` en service. Conserve cette copie hors du dossier public.
 2. Dans ce dossier public, crée avec FileZilla le fichier `.darts-master-deploy` contenant uniquement `darts-master`. Renseigne `OVH_REMOTE_DIR` avec le chemin du dossier tel qu'il apparaît dans le client SFTP. Le script exige ce repère avant toute écriture.
@@ -76,12 +76,16 @@ Le [workflow OVH](../.github/workflows/ovh.yml) utilise `main` comme branche de 
 4. Une fois le workflow présent sur `main`, ouvre **Actions → Darts Master · OVH → Run workflow**, sélectionne `main` et lance `probe`. Le script lit le repère, teste le transfert et le remplacement dans un dossier temporaire, puis retire les fichiers témoins. Si le test échoue, examine le journal avant de lancer une publication.
 5. Si `probe` réussit, relance avec `publish`. Le workflow publie les fichiers testés, vérifie la redirection HTTPS et le type WebAssembly, puis compare le fichier `version.json` au commit attendu.
 
-### Recette avant activation automatique
+### Activer le déploiement automatique
+
+Dans **Settings → Secrets and variables → Actions → Variables**, ajoute la variable de dépôt `OVH_AUTO_DEPLOY` avec la valeur `true`. Le prochain push sur `main` déclenche la publication après `verify`. Vérifie le job `deploy` et le commit dans `version.json`. Pour suspendre les publications automatiques, remets la variable à `false`. Les lancements manuels restent disponibles.
+
+### Contrôles et retour arrière
 
 1. Fais passer la CI sur une pull request. Vérifie qu’un test en échec empêche l’envoi et qu’aucune étape de publication ne s’exécute pour la pull request.
 2. Lance la première publication manuellement depuis **Actions → Run workflow**, sur `main`. Vérifie l’URL, HTTPS, la caméra sur PC et téléphone, la voix anglaise et la reprise d’une partie après rechargement. Si tu migres depuis GitHub Pages vers un nouveau domaine, exporte l’historique sur l’ancienne adresse avant de l’importer sur la nouvelle. [Migration de l’historique](procedure_hosting.md#données-locales)
 3. Teste un retour arrière avec l’archive de la dernière version validée, repérée par son commit. Garde une copie durable de cette archive en dehors de la rétention des artefacts Actions. Pour une restauration, suspends l’automatisation, republie cette archive par le même transfert SFTP et refais les contrôles HTTPS. [Télécharger un artefact GitHub](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts)
-4. Une fois la recette réussie, passe `OVH_AUTO_DEPLOY` à `true` et protège `main` avec le contrôle `verify` si le forfait le permet.
+4. Protège `main` avec le contrôle `verify` si le forfait le permet.
 
 ## Quand l’API PHP et MySQL seront prêtes
 

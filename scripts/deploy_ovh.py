@@ -118,6 +118,23 @@ def transfer(site, operation):
                             print(f"SFTP directory entry: {name!r}, mode={entry.st_mode!r}", flush=True)
                 except OSError as error:
                     print(f"SFTP directory listing failed (errno={error.errno!r}).", flush=True)
+                    if error.errno == errno.ENOENT:
+                        candidates = ["."]
+                        relative_destination = destination.lstrip("/")
+                        if destination.startswith("/") and relative_destination:
+                            candidates.append(relative_destination)
+                        for candidate in candidates:
+                            try:
+                                candidate_root = sftp.normalize(candidate)
+                                candidate_marker = posixpath.join(candidate_root, posixpath.basename(marker))
+                                candidate_mode = remote_mode(sftp, candidate_marker)
+                            except OSError as candidate_error:
+                                print(f"SFTP candidate {candidate!r} failed (errno={candidate_error.errno!r}).", flush=True)
+                                continue
+                            if candidate_mode is not None and stat.S_ISREG(candidate_mode):
+                                print(f"Deployment marker found with OVH_REMOTE_DIR={candidate!r}.", flush=True)
+                            else:
+                                print(f"No regular deployment marker with OVH_REMOTE_DIR={candidate!r}.", flush=True)
                 raise RuntimeError("The selected SFTP root lacks a regular .darts-master-deploy file.")
             with sftp.open(marker, "rb") as file:
                 if file.read(64).strip() != b"darts-master":

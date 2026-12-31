@@ -55,11 +55,16 @@ jobs:
           if-no-files-found: error
 
   deploy:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'push' && vars.OVH_AUTO_DEPLOY == 'true'))
     needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: production
+    env:
+      OVH_OPERATION: ${{ github.event_name == 'push' && 'publish' || inputs.operation }}
     concurrency:
       group: ovh-production
       cancel-in-progress: false
@@ -81,7 +86,7 @@ jobs:
           python -c 'import tarfile; tarfile.open("darts-master.tar.gz").extractall("site", filter="data")'
           python -m pip install --only-binary=:all: paramiko==4.0.0
       - name: Vérifier le commit de production
-        if: inputs.operation == 'publish'
+        if: env.OVH_OPERATION == 'publish'
         env:
           GH_TOKEN: ${{ github.token }}
         run: test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
@@ -93,10 +98,9 @@ jobs:
           OVH_SFTP_PASSWORD: ${{ secrets.OVH_SFTP_PASSWORD }}
           OVH_SFTP_KNOWN_HOSTS: ${{ vars.OVH_SFTP_KNOWN_HOSTS }}
           OVH_REMOTE_DIR: ${{ vars.OVH_REMOTE_DIR }}
-          OVH_OPERATION: ${{ inputs.operation }}
         run: python scripts/deploy_ovh.py "$RUNNER_TEMP/ovh/site" "$OVH_OPERATION"
       - name: Contrôler le site publié
-        if: inputs.operation == 'publish'
+        if: env.OVH_OPERATION == 'publish'
         env:
           OVH_SITE_URL: ${{ vars.OVH_SITE_URL }}
         run: python scripts/deploy_ovh.py verify "$OVH_SITE_URL" "$GITHUB_SHA"
