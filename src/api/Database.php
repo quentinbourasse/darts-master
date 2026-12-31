@@ -7,9 +7,16 @@ namespace DartsMaster\Api;
 use PDO;
 use RuntimeException;
 
-function connectDatabase(): PDO
+// Sur OVH, les modules sont dans darts-private/api, à côté de database.json.
+function connectApiDatabase(): PDO
 {
     $configPath = getenv('DARTS_DB_CONFIG');
+    return connectDatabase($configPath === false ? dirname(__DIR__) . '/database.json' : $configPath);
+}
+
+function connectDatabase(?string $configPath = null): PDO
+{
+    $configPath ??= getenv('DARTS_DB_CONFIG');
     if ($configPath === false || $configPath === '' || !is_readable($configPath)) {
         throw new RuntimeException('Configuration MySQL externe introuvable ou illisible.');
     }

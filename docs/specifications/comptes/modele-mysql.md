@@ -1,24 +1,28 @@
 # Comptes et invitations · Modèle MySQL de la bêta
 
-**Lot 2, étape 2.6.5 · Modèle de la bêta privée testé en local.**
+**Lot 2, étape 2.7.2 · Demandes d’invitation de la bêta privée.**
 
 La [migration 0002](../../../db/migrations/0002_create_accounts_and_invitations.sql) ajoute sept tables après `0001`. Toutes les dates sont en UTC. Le script ne crée aucun compte, lien ou secret. Il inscrit la version à la fin et conserve la date initiale si on le rejoue. Comme `0001`, il ne corrige pas la structure de tables homonymes préexistantes.
 
 ## Du premier essai au compte
 
 1. Un visiteur peut essayer le 501 avec les voix et l’adversaire virtuel. À la fin de la démo, il peut se connecter ou demander une invitation.
-2. Le bouton « Demander une invitation » recueille seulement son adresse. L’administrateur peut accepter ou refuser la demande. Il peut aussi inviter directement un ami sans demande préalable.
+2. Le bouton « Demander une invitation » recueille le prénom et l’adresse du visiteur, avec un message facultatif. L’administrateur peut accepter ou refuser la demande. Il peut aussi inviter directement un ami sans demande préalable.
 3. Chaque invitation est liée à une adresse précise. Le lien est valable sept jours et peut être révoqué. Un renvoi remplace le lien précédent. Ouvrir le lien ne le consomme pas.
 4. Le joueur choisit son pseudo et son mot de passe. Il peut ajouter une photo et son pays. La validation du formulaire crée le compte, marque l’adresse comme vérifiée et consomme l’invitation en une seule transaction. Aucun second e-mail de confirmation.
 5. Le compte créé est un compte joueur. L’administrateur initial est désigné séparément.
 
-## Les sept tables proposées
+## Migration 0003
+
+La [migration 0003](../../../db/migrations/0003_invitation_request_details.sql) ajoute `first_name` obligatoire et `message` facultatif à `invitation_requests`. Elle préserve les migrations précédentes. Avant le premier import, vérifier que les versions 0001 et 0002 sont présentes et que `SELECT COUNT(*) FROM invitation_requests;` renvoie zéro. En présence de demandes existantes sans prénom, prévoir leur reprise avant la migration. Après import, vérifier la version 0003 et la contrainte `ck_requests_first_name`. Voir le [contrat HTTP](api.md).
+
+## Les sept tables
 
 | Table | Champs principaux | Relations et contraintes |
 | --- | --- | --- |
 | `accounts` | `id`, `email`, `email_key`, `password_hash`, `role`, `status`, `email_verified_at`, `created_at`, `updated_at`, `last_login_at` | Identifiant stable. Une seule ligne par `email_key`. Rôle joueur ou administrateur. Statut actif ou suspendu. |
 | `account_profiles` | `account_id`, `nickname`, `nickname_key`, `nickname_changed_at`, `country_code`, `avatar_key`, `visibility` | `account_id` est à la fois clé primaire et référence à `accounts.id`. Un profil par compte, privé au départ. `nickname_key` unique sur tous les profils. |
-| `invitation_requests` | `id`, `email`, `email_key`, `status`, `requested_at`, `reviewed_at`, `reviewed_by` | Demande en attente, acceptée ou refusée. Une seule demande en attente par adresse. `reviewed_by` référence le compte administrateur ayant traité la demande. |
+| `invitation_requests` | `id`, `email`, `email_key`, `first_name`, `message`, `status`, `requested_at`, `reviewed_at`, `reviewed_by` | Demande en attente, acceptée ou refusée. Une seule demande en attente par adresse. `reviewed_by` référence le compte administrateur ayant traité la demande. |
 | `invitations` | `id`, `request_id`, `email`, `email_key`, `invited_by`, `token_hash`, `created_at`, `sent_at`, `expires_at`, `revoked_at`, `used_at`, `accepted_by` | `request_id` facultatif et unique. `invited_by` référence l’administrateur (vide uniquement pour l’invitation initiale), `accepted_by` le compte créé. Une seule invitation utilisable par adresse. Empreinte du lien unique. |
 | `account_sessions` | `id`, `account_id`, `token_hash`, `created_at`, `expires_at`, `revoked_at` | Plusieurs sessions par compte, une empreinte unique par session. La déconnexion ferme la session concernée. La suspension, la réinitialisation du mot de passe et la suppression invalident toutes les sessions. |
 | `password_reset_tokens` | `id`, `account_id`, `token_hash`, `created_at`, `expires_at`, `used_at`, `revoked_at` | Un compte peut avoir plusieurs demandes successives. Seul le dernier lien non expiré et non consommé reste utilisable. |
