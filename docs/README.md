@@ -1,6 +1,6 @@
 # Darts Master · Documentation et feuille de route
 
-Le site Darts Master est destiné à un usage personnel. Le jeu, la caméra locale, l’historique du navigateur et les corrections présentées dans la revue de sécurité existent déjà dans le projet. Le site est en ligne sur [darts-master.fr](https://darts-master.fr/) dans l’unique environnement OVH, la production. Le lot 1 prévoit les tests en CI avant publication et les contrôles sur l’URL HTTPS après publication.
+Le site Darts Master est destiné à un usage personnel. Le jeu, la caméra locale, l’historique du navigateur et les corrections présentées dans la revue de sécurité existent déjà dans le projet. Le site est en ligne sur [darts-master.fr](https://darts-master.fr/) dans l’unique environnement OVH, la production. GitHub Actions exécute les tests avant publication et les contrôles sur l’URL HTTPS après publication.
 
 ## Ordre de réalisation
 
@@ -9,7 +9,7 @@ Les lots ci-dessous sont proposés, avec les décisions ouvertes indiquées avan
 | Lot | Tâches à réaliser | Dépendances | Terminé quand |
 | --- | --- | --- | --- |
 | **0 · Mise en ligne du site actuel — Clôturé** | Choisir le mutualisé, rattacher le domaine, configurer HTTPS et SFTP. Exporter l’historique depuis l’ancienne adresse avant migration. Publier `src/web/static` et contrôler les fichiers, la caméra et la voix sur deux appareils. [Prérequis](prerequis_ovhcloud_mutualise.md), [Publication](procedure_hosting.md), [Sécurité](securite/revue-securite.md) | Offre OVH et accès | L’URL HTTPS répond, la caméra charge le modèle et l’import d’un historique de test fonctionne. |
-| **1 · Automatisation du déploiement** | Mettre en place GitHub Actions et le transfert SFTP après les tests. Conserver une copie de la version précédente. [CI/CD](procedure_cicd_ovhcloud.md) | Lot 0 | Un déploiement manuel et un retour arrière réussissent. |
+| **1 · Automatisation du déploiement — Clôturé** | Mettre en place GitHub Actions et le transfert SFTP après les tests. Conserver une copie de la version précédente. [CI/CD](procedure_cicd_ovhcloud.md) | Lot 0 | Les publications manuelle et automatique réussissent et OVH sert le commit attendu. |
 | **1 bis · Mise en place de la base MySQL** | Créer la base de production sur OVH et configurer les droits du compte applicatif. Préparer et versionner la migration initiale. La tester en local, puis l’appliquer en production. Configurer la connexion de l’API PHP du même domaine, avec les identifiants stockés côté serveur hors du dossier public. Prévoir la sauvegarde et tester une restauration en local. [Stockage](etudes/etude_stockage_bdd.md), [Faisabilité OVH](etudes/jeu-en-ligne-ovh.md) | Offre OVH confirmée au lot 0. Peut avancer en parallèle du lot 1. | Le schéma initial est en place, PHP se connecte à la base de production avec le compte applicatif et une sauvegarde de test est restaurée en local. |
 | **2 · Création de compte et connexion** | Inscription, vérification, connexion, récupération, déconnexion, export et suppression. Ajouter les contrôles d’accès et valider les parcours invité et connecté. [Spécification des comptes](specifications/comptes/spec.md) | Lots 1 et 1 bis | Le parcours complet fonctionne sur deux appareils, les comptes sont isolés et un e-mail transactionnel de test arrive. |
 | **3B · Duel privé en ligne** | Livrer le salon par code puis le 1v1 amical en 301, 501 et Cricket. Vérifier tours, reconnexion, abandon et fin de partie. Tester en local le nombre de duels simultanés visé. [Spécification du match](specifications/match-prive/spec.md), [Faisabilité OVH](etudes/jeu-en-ligne-ovh.md) | Lot 2 | Deux appareils terminent une partie par mode et retrouvent le même résultat après coupure. Le test local de simultanéité atteint la cible. |
@@ -24,11 +24,18 @@ Les lots ci-dessous sont proposés, avec les décisions ouvertes indiquées avan
 - Les contrôles publics ont confirmé la redirection `301` de HTTP vers HTTPS, la réponse `200` de la page, les en-têtes de sécurité et la réponse `200` du moteur WebAssembly avec le type `application/wasm`.
 - Les résultats des essais de la caméra et de la voix sur PC et téléphone, ainsi que de la restauration d’une archive de test, restent à consigner. [Procédure de publication](procedure_hosting.md)
 
+### Bilan du lot 1
+
+- Le test SFTP `probe` et la première publication manuelle ont réussi.
+- Le push du commit `d34bf0d` sur `main` a déclenché la publication automatique. Les jobs `verify` et `deploy` ont réussi. [Exécution GitHub Actions](https://github.com/quentinbourasse/darts-master/actions/runs/52981772560)
+- Le [fichier de version en production](https://darts-master.fr/version.json) a confirmé le commit déployé. La redirection HTTP vers HTTPS et le type `application/wasm` ont été vérifiés.
+- L’essai de retour arrière a été reporté à la demande du propriétaire du projet. [Procédure de restauration](procedure_cicd_ovhcloud.md#contrôles-et-retour-arrière)
+
 ## Décisions à prendre avant de développer
 
 | Moment | Décision à consigner | Proposition de départ |
 | --- | --- | --- |
-| Avant le lot 1 | Capacité attendue et offre OVH | Choisir l’offre qui couvre les besoins du site et de la base MySQL en production. |
+| Avant le lot 1 bis | Capacité attendue et offre OVH | Choisir l’offre qui couvre les besoins du site et de la base MySQL en production. |
 | Avant le lot 2 | Accès au site, inscriptions, e-mails, droits et conservation | Définir qui peut créer un compte selon l’usage prévu. Prévoir la vérification de l’e-mail et conserver le jeu invité. Définir les durées des comptes inactifs, journaux et sauvegardes. Définir le sort d’un résultat impliquant un autre joueur après effacement. [Droits des personnes, CNIL](https://www.cnil.fr/fr/mes-demarches/les-droits-pour-maitriser-vos-donnees-personnelles) |
 | Avant le lot 3 | Délais du code et de reprise, règles des trois modes et conditions de capacité | Un duel amical sur une manche, caméra facultative, sans diffusion. Fixer la capacité et les délais après un essai à deux appareils. |
 | Avant le lot 4 | Découverte, visibilité initiale et politique de blocage en cours de partie | Profil privé au départ, recherche exacte par pseudo si le joueur l’autorise. Pour un blocage pendant une partie déjà engagée, fixer une règle d’arrêt ou d’arbitrage qui préserve le résultat partagé et la sécurité des joueurs. |
@@ -53,4 +60,4 @@ Les lots ci-dessous sont proposés, avec les décisions ouvertes indiquées avan
 | Spécifications fonctionnelles | [Comptes](specifications/comptes/spec.md) · [Match privé](specifications/match-prive/spec.md) · [Profils](specifications/profils/spec.md) · [Amis](specifications/amis/spec.md) · [Classements](specifications/classements/spec.md) · [Tournois](specifications/tournois/spec.md) |
 | Monétisation | [Étude publicitaire](etudes/monetisation-publicitaire.md) |
 
-**Prochain lot à ouvrir · Lot 1 — Automatisation du déploiement.** Reporter dans le dépôt la règle HTTPS validée en production, sauvegarder la version en ligne et commencer par un essai SFTP avec des fichiers témoins dans un sous-dossier temporaire. [Procédure GitHub Actions vers OVHcloud](procedure_cicd_ovhcloud.md#1-préparer-lhébergement-ovhcloud)
+**Suite de la feuille de route · Lot 1 bis — Mise en place de la base MySQL.** Préparer le schéma initial, la connexion PHP et la restauration de test. [Étude de stockage MySQL](etudes/etude_stockage_bdd.md)
