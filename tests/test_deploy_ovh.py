@@ -1,4 +1,5 @@
 from email.message import Message
+from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 import stat
@@ -7,7 +8,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from scripts.deploy_ovh import deploy_release, verify_api
+from scripts.deploy_ovh import NoRedirect, deploy_release, diagnose_mysql, verify_api
 from scripts.ovh_release import MAILER, MODULES, REQUIRED_STATIC, ROUTES, prepare, validate
 
 
@@ -39,7 +40,7 @@ class FakeSftp:
         self.dirs.remove(path)
 
     def open(self, path, mode):
-        assert "/.ovh-probe-" in path
+        assert "/.ovh-probe-" in path or (path.startswith("/www/api/dm-check-") and mode == "wxb")
         if mode == "rb":
             return BytesIO(self.contents[path])
         stream = BytesIO()
@@ -57,6 +58,45 @@ class FakeSftp:
 
     def remove(self, target):
         del self.contents[target]
+
+
+@pytest.mark.parametrize("reply", [b"ok", b"config_bom", b"untrusted\nextra=value", None])
+def test_mysql_diagnostic_is_temporary(monkeypatch, reply):
+    sftp = FakeSftp()
+    sftp.dirs.add("/www/api")
+    before = dict(sftp.contents)
+
+    def request_file(request, timeout):
+        assert request.full_url.startswith("https://darts-master.fr/api/dm-check-")
+        script = sftp.contents["/www" + request.selector]
+        token = request.get_header("X-darts-diagnostic").encode()
+        assert len(token) == 64 and token not in script and token.decode() not in request.full_url
+        assert sha256(token).hexdigest().encode() in script and b"__EXPIRES__" not in script
+        if reply is None:
+            raise TimeoutError
+        response = BytesIO(reply)
+        response.headers = Message()
+        response.headers["Content-Type"] = "text/plain; charset=utf-8"
+        response.status = 200
+        return response
+
+    opener = Mock(return_value=SimpleNamespace(open=request_file))
+    monkeypatch.setattr("scripts.deploy_ovh.build_opener", opener)
+    if reply in (b"ok", b"config_bom"):
+        assert diagnose_mysql(sftp, "/www") == reply.decode()
+    else:
+        with pytest.raises(TimeoutError if reply is None else RuntimeError):
+            diagnose_mysql(sftp, "/www")
+    opener.assert_called_once_with(NoRedirect)
+    assert sftp.contents == before
+    assert not sftp.uploads
+
+
+def test_mysql_diagnostic_refuses_symlink():
+    sftp = FakeSftp()
+    sftp.links.add("/www/api")
+    with pytest.raises(RuntimeError, match="API directory"):
+        diagnose_mysql(sftp, "/www")
 
 
 @pytest.fixture

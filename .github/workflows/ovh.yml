@@ -9,7 +9,7 @@ on:
       operation:
         description: Opération SFTP
         type: choice
-        options: [probe, publish]
+        options: [probe, publish, diagnose]
         default: probe
 
 permissions:
@@ -65,8 +65,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: production
+    outputs:
+      diagnostic: ${{ steps.sftp.outputs.diagnostic }}
     env:
-      OVH_OPERATION: ${{ github.event_name == 'push' && 'publish' || inputs.operation }}
+      OVH_OPERATION: >-
+        ${{ github.event_name == 'push' &&
+            (startsWith(github.event.head_commit.message, '[ovh-diagnostic]') && 'diagnose' || 'publish')
+            || inputs.operation }}
     concurrency:
       group: ovh-production
       cancel-in-progress: false
@@ -88,11 +93,12 @@ jobs:
           python -c 'import tarfile; tarfile.open("darts-master.tar.gz").extractall("site", filter="data")'
           python -m pip install --only-binary=:all: paramiko==4.0.0
       - name: Vérifier le commit de production
-        if: env.OVH_OPERATION == 'publish'
+        if: env.OVH_OPERATION != 'probe'
         env:
           GH_TOKEN: ${{ github.token }}
         run: test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
       - name: Exécuter l’opération SFTP
+        id: sftp
         env:
           OVH_SFTP_HOST: ${{ vars.OVH_SFTP_HOST }}
           OVH_SFTP_PORT: ${{ vars.OVH_SFTP_PORT }}
@@ -106,3 +112,15 @@ jobs:
         env:
           OVH_SITE_URL: ${{ vars.OVH_SITE_URL }}
         run: python -m scripts.deploy_ovh verify "$OVH_SITE_URL" "$GITHUB_SHA"
+
+  diagnostic_result:
+    needs: deploy
+    if: needs.deploy.outputs.diagnostic != ''
+    name: MySQL OVH · ${{ needs.deploy.outputs.diagnostic }}
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - name: Vérifier le résultat du diagnostic
+        env:
+          RESULT: ${{ needs.deploy.outputs.diagnostic }}
+        run: test "$RESULT" = ok

@@ -1,13 +1,16 @@
 """Publish the tested website and PHP API to separate OVH SFTP directories."""
 
 import errno
+import hashlib
 import json
 import os
 from pathlib import Path
 import posixpath
+import secrets
 import stat
 import sys
 import tempfile
+import time
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from urllib.error import HTTPError
@@ -115,7 +118,7 @@ def deploy_release(sftp, root, release, operation):
 def transfer(site, operation):
     import paramiko
 
-    if operation not in {"probe", "publish"}:
+    if operation not in {"probe", "publish", "diagnose"}:
         raise ValueError(f"Unknown operation: {operation}")
     settings = {}
     for name in ("HOST", "PORT", "USER", "PASSWORD", "KNOWN_HOSTS"):
@@ -175,12 +178,64 @@ def transfer(site, operation):
             with sftp.open(marker, "rb") as file:
                 if file.read(64).strip() != b"darts-master":
                     raise RuntimeError("Invalid deployment marker.")
+            if operation == "diagnose":
+                result = diagnose_mysql(sftp, root)
+                print(f"Diagnostic MySQL OVH terminé, fichier supprimé. Résultat : {result}")
+                if os.environ.get("GITHUB_OUTPUT"):
+                    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                        output.write(f"diagnostic={result}\n")
+                return
             deploy_release(sftp, root, site, operation)
 
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         return None
+
+
+DIAGNOSTIC_CODES = frozenset("""
+    ok initialization pdo_missing module_unreadable config_unreadable override_unreadable
+    config_bom invalid_json invalid_host invalid_database invalid_user invalid_password
+    invalid_port connection select tables migrations guest_module guest_read admin_module
+    auth_denied permission_denied unknown_database quota unreachable tls missing_table missing_column
+""".split())
+
+
+def diagnose_mysql(sftp, root):
+    api = posixpath.join(root, "api")
+    if not posixpath.basename(root) or not stat.S_ISDIR(remote_mode(sftp, api) or 0) or sftp.normalize(api) != api:
+        raise RuntimeError("Unexpected API directory.")
+    name = f"dm-check-{uuid4().hex}.php"
+    path = posixpath.join(api, name)
+    token = secrets.token_hex(32)
+    template = Path(__file__).with_name("diagnose_ovh.php").read_bytes()
+    script = template.replace(b"__TOKEN_HASH__", hashlib.sha256(token.encode()).hexdigest().encode())
+    script = script.replace(b"__EXPIRES__", str(int(time.time()) + 180).encode())
+    request = Request("https://darts-master.fr/api/" + name,
+                      headers={"X-Darts-Diagnostic": token, "Cache-Control": "no-store"})
+    opener = build_opener(NoRedirect)
+    # Exclusive creation. Never remove an existing file if creation failed.
+    handle = sftp.open(path, "wxb")
+    try:
+        with handle:
+            handle.write(script)
+        for attempt in range(3):
+            try:
+                with opener.open(request, timeout=30) as response:
+                    body = response.read(64).decode("ascii", errors="replace")
+                    if (response.status == 200 and response.headers.get_content_type() == "text/plain"
+                            and body in DIAGNOSTIC_CODES):
+                        return body
+                    raise RuntimeError("Unexpected diagnostic response.")
+            except HTTPError as error:
+                error.close()
+                if error.code != 404 or attempt == 2:
+                    raise RuntimeError(f"Diagnostic HTTP {error.code}") from None
+                time.sleep(2)
+    finally:
+        sftp.remove(path)
+        if remote_mode(sftp, path) is not None:
+            raise RuntimeError("Diagnostic cleanup failed.")
 
 
 def verify_api(opener, origin):
