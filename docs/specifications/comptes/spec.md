@@ -8,7 +8,7 @@ Permettre à un joueur de créer et de récupérer un compte Darts Master pour a
 
 - À l’inscription, demander une adresse e-mail, un pseudo unique et un mot de passe. Le joueur peut corriger une adresse avant validation. Les fonctionnalités en ligne requièrent une adresse vérifiée. Le pseudo est distinct du nom donné à un joueur dans une partie locale.
 - Fournir la connexion, la déconnexion, le renvoi de la vérification et la réinitialisation du mot de passe. Un lien de vérification ou de réinitialisation expire et cesse de fonctionner après utilisation. Les réponses aux demandes de renvoi et de récupération préservent la confidentialité de l’existence du compte. Les tentatives répétées sont limitées. [OWASP Authentication](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html), [OWASP Session Management](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)
-- L’adresse e-mail est privée et le profil commence avec une visibilité limitée. Exposer les commandes d’export et de suppression dans les réglages. La suppression ferme les sessions et retire le profil de l’annuaire et du classement. Le devenir des résultats des autres joueurs, des journaux et des sauvegardes suit une politique de conservation validée avant ouverture.
+- L’adresse e-mail est privée et le profil commence avec une visibilité limitée.
 - Le jeu local reste accessible en invité. La connexion, la déconnexion et la création du compte préservent les archives locales. La récupération des parties historiques repose sur une action explicite du joueur.
 
 ## Non-goals
@@ -19,9 +19,15 @@ Permettre à un joueur de créer et de récupérer un compte Darts Master pour a
 ## Done-when
 
 - Un joueur s’inscrit, vérifie son adresse et se connecte sur un second appareil avec le même compte. Une vérification expirée peut être redemandée.
-- Il récupère l’accès après avoir oublié son mot de passe. La réinitialisation et la suppression du compte rendent inutilisables les anciennes sessions concernées.
+- Il récupère l’accès après avoir oublié son mot de passe. La réinitialisation rend inutilisables les anciennes sessions concernées.
 - Une personne qui demande une réinitialisation reçoit un retour identique pour une adresse inconnue et une adresse connue. Une série de demandes est limitée avec un retour exploitable.
-- Un joueur peut exporter ses données puis demander la suppression de son compte. En revenant en invité, il peut continuer à jouer avec ses parties locales.
+
+## Lot 2 bis · Export et suppression
+
+- Le titulaire peut exporter les données de son compte et demander sa suppression depuis ses réglages.
+- Sur un compte de test, vérifier que l’export contient les données du titulaire et que la suppression ferme ses sessions. Vérifier également le retrait du profil de l’annuaire et du classement lorsque ces fonctions sont disponibles.
+- La politique de conservation à valider avant ouverture définit le devenir des résultats impliquant d’autres joueurs, des journaux et des sauvegardes.
+- Après suppression, vérifier que le joueur peut revenir en invité et retrouver ses parties locales.
 
 ## Context
 
